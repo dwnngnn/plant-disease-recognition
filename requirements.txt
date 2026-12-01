@@ -1,0 +1,14 @@
+# Cài bằng: pip install -r requirements.txt
+# Có thể cần cài PyTorch riêng theo hệ điều hành/phần cứng tại https://pytorch.org/get-started/locally/
+jupyter
+numpy
+pandas
+matplotlib
+seaborn
+Pillow
+opencv-python
+scikit-image
+scikit-learn
+torch
+torchvision
+streamlit
