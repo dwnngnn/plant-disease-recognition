@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Dataset
+data/raw/*
+data/processed/*
+
+# Model weights
+models/**/*.pth
+models/**/*.pt
+models/**/*.h5
+
+# Temporary files
+*.tmp
+*.log
+
+# IDE
+.vscode/
