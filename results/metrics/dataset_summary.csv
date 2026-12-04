@@ -1,0 +1,16 @@
+﻿class_id,Tên lớp,Loài cây,Tình trạng,Train,Val,Test,Tổng,Tỷ lệ (%),Ý nghĩa
+0,Pepper__bell___Bacterial_spot,Ớt chuông (Pepper bell),Bệnh đốm vi khuẩn (Bacterial spot),698,149,150,997,4.83,"Bệnh do vi khuẩn (Xanthomonas) gây các đốm nhỏ sũng nước, chuyển nâu/đen trên lá, có thể làm rụng lá."
+1,Pepper__bell___healthy,Ớt chuông (Pepper bell),Khỏe mạnh (Healthy),1035,222,221,1478,7.17,"Lá ớt chuông khỏe mạnh, không có dấu hiệu sâu bệnh."
+2,Potato___Early_blight,Khoai tây (Potato),Bệnh đốm vòng / Cháy lá sớm (Early blight),700,150,150,1000,4.85,"Bệnh do nấm Alternaria solani gây các đốm nâu có vòng tròn đồng tâm trên lá, làm lá vàng và khô sớm."
+3,Potato___Late_blight,Khoai tây (Potato),Bệnh mốc sương / Sương mai (Late blight),700,150,150,1000,4.85,"Bệnh do Phytophthora infestans gây mảng úng nước nâu sẫm lan nhanh trên lá, có thể phá hủy toàn cây."
+4,Potato___healthy,Khoai tây (Potato),Khỏe mạnh (Healthy),106,23,23,152,0.74,"Lá khoai tây khỏe mạnh, màu xanh đồng đều, không có tổn thương bệnh lý."
+5,Tomato_Bacterial_spot,Cà chua (Tomato),Bệnh đốm vi khuẩn (Bacterial spot),1489,319,319,2127,10.31,"Bệnh do vi khuẩn Xanthomonas gây các đốm nhỏ màu nâu đen, đôi khi có quầng vàng xung quanh trên lá."
+6,Tomato_Early_blight,Cà chua (Tomato),Bệnh đốm vòng / Cháy lá sớm (Early blight),700,150,150,1000,4.85,"Bệnh do nấm Alternaria solani gây vết đốm nâu sẫm dạng vòng đồng tâm, thường xuất hiện từ lá dưới."
+7,Tomato_Late_blight,Cà chua (Tomato),Bệnh mốc sương / Sương mai (Late blight),1331,285,285,1901,9.22,Bệnh do Phytophthora infestans gây vết thối nhũn màu nâu xám đến đen lan rộng nhanh trong điều kiện ẩm.
+8,Tomato_Leaf_Mold,Cà chua (Tomato),Bệnh mốc lá (Leaf mold),666,143,143,952,4.62,Bệnh do nấm Passalora fulva gây đốm vàng nhạt ở mặt trên lá và lớp mốc màu ô-liu/nâu ở mặt dưới lá.
+9,Tomato_Septoria_leaf_spot,Cà chua (Tomato),Bệnh đốm lá Septoria (Septoria leaf spot),1240,266,265,1771,8.59,"Bệnh do nấm Septoria lycopersici gây nhiều đốm tròn nhỏ viền sẫm, tâm xám nhạt trên lá."
+10,Tomato_Spider_mites_Two_spotted_spider_mite,Cà chua (Tomato),Nhện đỏ hai chấm (Two-spotted spider mite),1173,251,252,1676,8.13,"Gây hại bởi nhện đỏ Tetranychus urticae chích hút làm lá xuất hiện lấm tấm vàng/bạc, khô và có tơ mỏng."
+11,Tomato__Target_Spot,Cà chua (Tomato),Bệnh đốm đích / Đốm vòng (Target spot),983,210,211,1404,6.81,Bệnh do nấm Corynespora cassiicola gây các đốm nâu có vòng đồng tâm giống bia ngắm trên lá.
+12,Tomato__Tomato_YellowLeaf__Curl_Virus,Cà chua (Tomato),Bệnh xoăn vàng lá do virus (Tomato Yellow Leaf Curl Virus),2245,482,481,3208,15.55,"Bệnh virus do bọ phấn trắng truyền, làm lá non xoăn cong lên, vàng mép và cây còi cọc."
+13,Tomato__Tomato_mosaic_virus,Cà chua (Tomato),Bệnh khảm lá do virus (Tomato mosaic virus),261,56,56,373,1.81,"Bệnh virus làm lá loang lổ mảng xanh đậm nhạt (khảm), biến dạng hoặc thu nhỏ phiến lá."
+14,Tomato_healthy,Cà chua (Tomato),Khỏe mạnh (Healthy),1109,238,238,1585,7.69,"Lá cà chua khỏe mạnh, không có đốm bệnh, xoăn lá hay dấu hiệu côn trùng chích hút."
