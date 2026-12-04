@@ -1,0 +1,12 @@
+﻿Thành phần,Module,Cấu hình thử nghiệm,Áp dụng
+Resize & Interpolation,src/preprocessing.py,"224x224 (nearest, bilinear, bicubic, area, lanczos)",Train / Val / Test
+Normalize,src/preprocessing.py,"Train Mean=(0.4591, 0.4753, 0.4112), Std=(0.1931, 0.1706, 0.2074)",Train / Val / Test
+Gaussian Filter,src/preprocessing.py,"kernel=3,5; sigma=1.0,1.2",Thí nghiệm Preprocessing
+Median Filter,src/preprocessing.py,"kernel=3,5",Thí nghiệm Preprocessing
+Histogram Equalization,src/preprocessing.py,color_space=ycrcb (kênh Y),Thí nghiệm Preprocessing
+CLAHE,src/preprocessing.py,"color_space=lab, clip_limit=2.0/4.0, tile=(8,8)",Thí nghiệm Preprocessing
+Horizontal Flip,src/augmentation.py,p=0.5,Chỉ Train
+Rotation,src/augmentation.py,"max_angle=±15°, border=reflect",Chỉ Train
+Brightness,src/augmentation.py,"range=(0.85, 1.15)",Chỉ Train
+Zoom / Crop,src/augmentation.py,"scale=(0.80, 1.00)",Chỉ Train
+Dataset & DataLoader,src/dataset.py,"batch_size=32, convert RGB, 15 lớp, seed=42",Train / Val / Test
