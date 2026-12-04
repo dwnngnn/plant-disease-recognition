@@ -8,10 +8,12 @@ venv/
 .ipynb_checkpoints/
 
 # Dataset
+data/
 data/raw/*
 data/processed/*
 
 # Model weights
+models/*.pth
 models/**/*.pth
 models/**/*.pt
 models/**/*.h5
