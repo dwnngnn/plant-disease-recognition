@@ -2,7 +2,6 @@
 
 > **Dự án:** Plant Disease Recognition (PlantVillage — 15 lớp, 20.624 ảnh sạch: Train 14.436 / Val 3.094 / Test 3.094).  
 > **Phạm vi phụ trách:** `src/models.py`, `src/train.py`, `src/evaluate.py`, notebooks `04`–`07`, `models/`, `results/`, và `MODEL.md`.  
-> **Ranh giới tuyệt đối:** Không chỉnh sửa `data/splits/*`, `src/split_dataset.py`, `src/preprocessing.py`, `src/augmentation.py`, `src/dataset.py`; không can thiệp EDA (`01`, `02`), Classical ML (`03`), Grad-CAM (`08`), Robustness (`09`), hay `app/app.py`.
 
 ---
 
