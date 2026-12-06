@@ -13,7 +13,6 @@ ipykernel>=6.0
 nbformat>=5.7
 nbclient>=0.8
 
-# Deep Learning Framework (for Training CNN / ResNet on GPU / Colab / Kaggle)
-# Pre-installed on Google Colab and Kaggle; uncomment if installing locally:
-# torch>=2.0
-# torchvision>=0.15
+# Deep Learning Framework (CNN, ResNet18, ImprovedResNet18SE)
+torch==2.7.1
+torchvision==0.22.1
