@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import os
+import csv
 import warnings
 from contextlib import nullcontext
 from pathlib import Path
@@ -17,7 +18,22 @@ from torch.utils.data import DataLoader
 
 from src.config import TrainingConfig, resolve_runtime_flags
 from src.checkpoint import load_checkpoint_data
+import random
 
+def get_device() -> torch.device:
+    """Xác định thiết bị huấn luyện: GPU hoặc CPU."""
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def set_seed(seed: int = 42) -> None:
+    """Thiết lập seed để tăng khả năng tái lập kết quả."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
 
 class _NoOpGradScaler:
     """GradScaler-compatible CPU path without CUDA initialization or warnings."""
@@ -398,3 +414,4 @@ def fit_model(
         "best_val_macro_f1": best_val_macro_f1,
         "history": history,
     }
+

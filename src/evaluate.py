@@ -196,6 +196,8 @@ def save_test_artifacts(
     class_names: list[str],
     output_dir: str | Path,
     model_name: str,
+    run_id: str | None = None,
+    overwrite: bool = False,
 ) -> tuple[Path, Path]:
     """Lưu `metrics` ra `.json` và `y_true`/`y_pred`/`class_names` ra `.npz` để bàn giao."""
     out_dir = Path(output_dir)

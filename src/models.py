@@ -161,3 +161,86 @@ def print_parameter_summary(model: nn.Module, model_name: str) -> dict[str, int]
         f"Trainable Params: {stats['trainable']:,}"
     )
     return stats
+
+class SEBlock(nn.Module):
+    """Squeeze-and-Excitation Block."""
+
+    def __init__(self, channels=512, reduction=16):
+        super().__init__()
+
+        self.pool = nn.AdaptiveAvgPool2d(1)
+        self.fc = nn.Sequential(
+            nn.Linear(channels, channels // reduction),
+            nn.ReLU(inplace=True),
+            nn.Linear(channels // reduction, channels),
+            nn.Sigmoid()
+        )
+
+    def forward(self, x):
+        b, c, _, _ = x.shape
+
+        weights = self.pool(x).view(b, c)
+        weights = self.fc(weights).view(b, c, 1, 1)
+
+        return x * weights
+
+
+class ImprovedResNet18SE(nn.Module):
+    """ResNet18 kết hợp SE Block."""
+
+    def __init__(
+        self,
+        num_classes=15,
+        pretrained=True,
+        freeze_backbone=False,
+        dropout=0.3,
+    ):
+        super().__init__()
+
+        _validate_classifier_args(num_classes, dropout)
+
+        weights = ResNet18_Weights.DEFAULT if pretrained else None
+        self.backbone = tv_models.resnet18(weights=weights)
+
+        self.se = SEBlock(512, reduction=16)
+        self.dropout = nn.Dropout(dropout)
+        self.classifier = nn.Linear(512, num_classes)
+
+        if freeze_backbone:
+            for param in self.backbone.parameters():
+                param.requires_grad = False
+
+    def forward(self, x):
+        x = self.backbone.conv1(x)
+        x = self.backbone.bn1(x)
+        x = self.backbone.relu(x)
+        x = self.backbone.maxpool(x)
+
+        x = self.backbone.layer1(x)
+        x = self.backbone.layer2(x)
+        x = self.backbone.layer3(x)
+        x = self.backbone.layer4(x)
+
+        x = self.se(x)
+
+        x = self.backbone.avgpool(x)
+        x = torch.flatten(x, 1)
+
+        x = self.dropout(x)
+        x = self.classifier(x)
+
+        return x
+
+
+def build_resnet18(
+    num_classes=15,
+    pretrained=True,
+    dropout=RESNET18_DROPOUT,
+):
+    """Khởi tạo ResNet18 gốc làm mô hình đối chứng."""
+
+    return build_resnet18_improved(
+        num_classes=num_classes,
+        pretrained=pretrained,
+        dropout=dropout,
+    )
