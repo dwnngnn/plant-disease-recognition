@@ -1,0 +1,142 @@
+{
+  "model_name": "resnet18_improved",
+  "run_id": "resnet18_improved_cw1_seed42",
+  "class_names": [
+    "Pepper__bell___Bacterial_spot",
+    "Pepper__bell___healthy",
+    "Potato___Early_blight",
+    "Potato___Late_blight",
+    "Potato___healthy",
+    "Tomato_Bacterial_spot",
+    "Tomato_Early_blight",
+    "Tomato_Late_blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Septoria_leaf_spot",
+    "Tomato_Spider_mites_Two_spotted_spider_mite",
+    "Tomato__Target_Spot",
+    "Tomato__Tomato_YellowLeaf__Curl_Virus",
+    "Tomato__Tomato_mosaic_virus",
+    "Tomato_healthy"
+  ],
+  "classification_metrics": {
+    "num_samples": 3094,
+    "accuracy": 0.9964447317388494,
+    "macro_precision": 0.9970215121029297,
+    "macro_recall": 0.996228685668769,
+    "macro_f1": 0.9966096178213067,
+    "per_class_report": {
+      "Pepper__bell___Bacterial_spot": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 150.0
+      },
+      "Pepper__bell___healthy": {
+        "precision": 0.9954954954954955,
+        "recall": 1.0,
+        "f1-score": 0.9977426636568849,
+        "support": 221.0
+      },
+      "Potato___Early_blight": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 150.0
+      },
+      "Potato___Late_blight": {
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1-score": 0.9966555183946488,
+        "support": 150.0
+      },
+      "Potato___healthy": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 23.0
+      },
+      "Tomato_Bacterial_spot": {
+        "precision": 0.9937694704049844,
+        "recall": 1.0,
+        "f1-score": 0.996875,
+        "support": 319.0
+      },
+      "Tomato_Early_blight": {
+        "precision": 1.0,
+        "recall": 0.9733333333333334,
+        "f1-score": 0.9864864864864865,
+        "support": 150.0
+      },
+      "Tomato_Late_blight": {
+        "precision": 0.993006993006993,
+        "recall": 0.9964912280701754,
+        "f1-score": 0.9947460595446584,
+        "support": 285.0
+      },
+      "Tomato_Leaf_Mold": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 143.0
+      },
+      "Tomato_Septoria_leaf_spot": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 265.0
+      },
+      "Tomato_Spider_mites_Two_spotted_spider_mite": {
+        "precision": 0.996031746031746,
+        "recall": 0.996031746031746,
+        "f1-score": 0.996031746031746,
+        "support": 252.0
+      },
+      "Tomato__Target_Spot": {
+        "precision": 0.9812206572769953,
+        "recall": 0.990521327014218,
+        "f1-score": 0.9858490566037735,
+        "support": 211.0
+      },
+      "Tomato__Tomato_YellowLeaf__Curl_Virus": {
+        "precision": 1.0,
+        "recall": 0.997920997920998,
+        "f1-score": 0.9989594172736732,
+        "support": 481.0
+      },
+      "Tomato__Tomato_mosaic_virus": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 56.0
+      },
+      "Tomato_healthy": {
+        "precision": 0.9957983193277311,
+        "recall": 0.9957983193277311,
+        "f1-score": 0.9957983193277311,
+        "support": 238.0
+      },
+      "accuracy": 0.9964447317388494,
+      "macro avg": {
+        "precision": 0.9970215121029297,
+        "recall": 0.996228685668769,
+        "f1-score": 0.9966096178213067,
+        "support": 3094.0
+      },
+      "weighted avg": {
+        "precision": 0.9964646144977808,
+        "recall": 0.9964447317388494,
+        "f1-score": 0.9964420853337436,
+        "support": 3094.0
+      }
+    }
+  },
+  "hardware_benchmark": {
+    "hardware": "NVIDIA GeForce RTX 2050",
+    "batch_size": 1,
+    "warmup_runs": 20,
+    "benchmark_runs": 100,
+    "amp_enabled": true,
+    "inference_time_ms": 4.087555000005523,
+    "fps": 244.64502618280338
+  }
+}

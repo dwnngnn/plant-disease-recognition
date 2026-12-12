@@ -1,0 +1,3 @@
+﻿model_name,run_id,test_metrics_found,checkpoint_found,robustness_found
+ResNet18 fine-tuning,resnet18_improved_cw1_seed42,True,True,True
+SimpleCNN,simple_cnn_cw0_seed42,True,True,False

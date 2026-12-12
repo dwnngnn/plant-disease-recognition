@@ -1,0 +1,2 @@
+﻿model_name,model_type,num_samples,num_classes,accuracy,macro_precision,macro_recall,macro_f1,split,feature,preprocessing,latency_ms,fps,hardware,checkpoint_path,notes
+LinearSVC_combined_C1.0,Classical ML,3094,15,0.7062055591467357,0.6388204433916292,0.6469081988245967,0.6415722389956985,test,combined,"RGB resize=(48, 48); HOG 8x8 cells/16x16 blocks/9 bins; RGB histogram 8 bins/channel; LBP 8 neighbors",0.005188332256214539,192740.16208237413,"Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",,Selected by validation macro-F1; seed=42; no test-based tuning
