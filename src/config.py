@@ -1,10 +1,11 @@
-"""Cấu hình thực nghiệm tối ưu trực tiếp cho GPU RTX 2050 (4GB VRAM) và hỗ trợ CPU."""
+"""Cấu hình huấn luyện gắn với từng mô hình và các hàm tiện ích runtime (seed, device, AMP)."""
 
 from __future__ import annotations
 
 import random
 import re
-from dataclasses import asdict, dataclass
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ import numpy as np
 import torch
 
 VALID_MODEL_NAMES: tuple[str, ...] = ("simple_cnn", "resnet18_improved")
+_AUTO: Any = object()
 
 
 def validate_model_name(model_name: str) -> None:
@@ -30,60 +32,50 @@ def validate_num_classes(num_classes: int) -> None:
 
 @dataclass
 class TrainingConfig:
-    """Cấu hình chuẩn cho phần cứng RTX 2050 (Windows/Local) và CPU fallback.
+    """Cấu hình thực nghiệm tinh gọn cho RTX 2050 (4GB VRAM) và CPU fallback.
 
-    Các tham số chính:
-    - model_name: Chọn `"simple_cnn"` hoặc `"resnet18_improved"`.
-    - use_class_weights: Bật/tắt class weights cho `"resnet18_improved"`.
-    - batch_size: Mặc định 32 tối ưu cho VRAM 4GB của RTX 2050.
-    - grad_accum_steps: Số bước tích lũy gradient (mặc định 1).
-    - num_workers: Mặc định 0 để đọc dữ liệu an toàn trên Windows/Jupyter.
+    Các trường tự chuẩn hóa theo `model_name` nếu không truyền tường minh:
+    - `resnet18_improved`: `use_class_weights=True`, `norm_mode="imagenet"`, `max_grad_norm=1.0`.
+    - `simple_cnn`: `use_class_weights=False`, `norm_mode="train"`, `max_grad_norm=None`.
     """
 
     model_name: str = "resnet18_improved"
-    use_class_weights: bool = True
+    use_class_weights: bool = field(default=_AUTO)
 
     batch_size: int = 32
-    grad_accum_steps: int = 1
     num_workers: int = 0
     seed: int = 42
     num_classes: int = 15
-    max_grad_norm: float = 1.0
+    max_grad_norm: float | None = field(default=_AUTO)
     checkpoint_dir: str = "./checkpoints"
-    results_dir: str = "./results/metrics"
-    norm_mode: str = "imagenet"
-    norm_mean: tuple[float, float, float] | None = (0.485, 0.456, 0.406)
-    norm_std: tuple[float, float, float] | None = (0.229, 0.224, 0.225)
+    results_dir: str = "./results/metrics/model"
+    figures_dir: str = "./results/figures/model"
+    norm_mode: str = field(default=_AUTO)
+    norm_mean: tuple[float, float, float] | None = None
+    norm_std: tuple[float, float, float] | None = None
     input_size: tuple[int, int] = (224, 224)
+    preprocess_kwargs: dict[str, Any] | None = None
     run_id: str | None = None
-    overwrite: bool = False
-    warmup_runs: int = 20
-    benchmark_runs: int = 100
 
     def __post_init__(self) -> None:
         validate_model_name(self.model_name)
         validate_num_classes(self.num_classes)
+        is_resnet = self.model_name == "resnet18_improved"
+        if self.use_class_weights is _AUTO:
+            self.use_class_weights = is_resnet
+        if self.norm_mode is _AUTO:
+            self.norm_mode = "imagenet" if is_resnet else "train"
+        if self.max_grad_norm is _AUTO:
+            self.max_grad_norm = 1.0 if is_resnet else None
+        elif self.max_grad_norm is not None and self.max_grad_norm <= 0:
+            raise ValueError(f"max_grad_norm phải > 0 hoặc None, nhận được {self.max_grad_norm}")
+
         if self.run_id is not None and not re.fullmatch(r"[A-Za-z0-9_.-]+", self.run_id):
             raise ValueError("run_id chỉ được chứa chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.")
         if self.batch_size < 1:
             raise ValueError(f"batch_size phải >= 1, nhận được {self.batch_size}")
-        if self.grad_accum_steps < 1:
-            raise ValueError(f"grad_accum_steps phải >= 1, nhận được {self.grad_accum_steps}")
         if self.num_workers < 0:
             raise ValueError(f"num_workers phải >= 0, nhận được {self.num_workers}")
-        if self.max_grad_norm <= 0:
-            raise ValueError(f"max_grad_norm phải > 0, nhận được {self.max_grad_norm}")
-        if self.warmup_runs < 0 or self.benchmark_runs < 1:
-            raise ValueError("warmup_runs phải >= 0 và benchmark_runs phải >= 1")
-
-    def __getattr__(self, name: str) -> Any:
-        """Tương thích notebook cũ trong giai đoạn chuyển sang tên snake_case."""
-        aliases = {"MODEL_NAME": "model_name", "USE_CLASS_WEIGHTS": "use_class_weights"}
-        if name in aliases:
-            import warnings
-            warnings.warn(f"{name} đã deprecated; dùng {aliases[name]}.", DeprecationWarning, stacklevel=2)
-            return object.__getattribute__(self, aliases[name])
-        raise AttributeError(name)
 
     @property
     def checkpoint_path(self) -> Path:
@@ -95,12 +87,30 @@ class TrainingConfig:
 
     @property
     def results_path(self) -> Path:
-        """Thư mục lưu file JSON/NPZ kết quả test để bàn giao."""
+        """Thư mục lưu file JSON kết quả thực nghiệm."""
         return Path(self.results_dir)
+
+    @property
+    def figures_path(self) -> Path:
+        """Thư mục lưu biểu đồ đường cong huấn luyện của mô hình."""
+        return Path(self.figures_dir)
 
     def to_dict(self) -> dict[str, Any]:
         """Xuất cấu hình dạng dict thuần JSON-serializable để lưu vào checkpoint và báo cáo."""
         return asdict(self)
+
+
+def sync_preprocessing_config(config: TrainingConfig, dataset: Any) -> None:
+    """Đồng bộ hợp đồng tiền xử lý (`norm_mode`, `norm_mean`, `norm_std`, `input_size`, `preprocess_kwargs`) từ Dataset."""
+    prep = getattr(dataset, "preprocess_kwargs", None)
+    if not prep:
+        return
+    config.norm_mode = str(prep.get("norm_mode", config.norm_mode))
+    config.norm_mean = tuple(float(v) for v in prep["mean"]) if prep.get("mean") is not None else None
+    config.norm_std = tuple(float(v) for v in prep["std"]) if prep.get("std") is not None else None
+    size = prep.get("size", config.input_size)
+    config.input_size = (int(size[0]), int(size[1]))
+    config.preprocess_kwargs = dict(prep)
 
 
 def set_seed(seed: int = 42) -> None:
@@ -123,3 +133,13 @@ def resolve_runtime_flags(device: torch.device) -> tuple[bool, bool]:
     """Tự động bật AMP FP16 và `pin_memory` khi chạy trên CUDA (RTX 2050), tắt trên CPU."""
     has_cuda = device.type == "cuda"
     return has_cuda, has_cuda
+
+
+def amp_context(
+    enabled: bool,
+    device: torch.device,
+) -> torch.amp.autocast | nullcontext[None]:
+    """Trả về context manager AMP FP16 trên CUDA hoặc `nullcontext()` khi tắt/chạy CPU."""
+    if enabled and device.type == "cuda":
+        return torch.amp.autocast("cuda")
+    return nullcontext()

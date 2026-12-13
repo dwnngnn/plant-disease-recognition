@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import time
 import os
-import csv
-import warnings
-from contextlib import nullcontext
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,24 +13,17 @@ import torch.nn as nn
 from sklearn.metrics import f1_score
 from torch.utils.data import DataLoader
 
-from src.config import TrainingConfig, resolve_runtime_flags
 from src.checkpoint import load_checkpoint_data
-import random
+from src.config import TrainingConfig, amp_context, resolve_runtime_flags
 
-def get_device() -> torch.device:
-    """Xác định thiết bị huấn luyện: GPU hoặc CPU."""
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+__all__ = [
+    "evaluate_one_epoch",
+    "fit_model",
+    "load_checkpoint",
+    "save_checkpoint",
+    "train_one_epoch",
+]
 
-
-def set_seed(seed: int = 42) -> None:
-    """Thiết lập seed để tăng khả năng tái lập kết quả."""
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed(seed)
-        torch.cuda.manual_seed_all(seed)
 
 class _NoOpGradScaler:
     """GradScaler-compatible CPU path without CUDA initialization or warnings."""
@@ -58,7 +48,7 @@ class _NoOpGradScaler:
 def _optimizer_step(
     model: nn.Module,
     optimizer: torch.optim.Optimizer,
-    scaler: torch.amp.GradScaler,
+    scaler: torch.amp.GradScaler | _NoOpGradScaler,
     max_grad_norm: float | None,
 ) -> None:
     """Thực hiện unscale, gradient clipping (nếu bật) và cập nhật trọng số."""
@@ -75,21 +65,17 @@ def train_one_epoch(
     loader: DataLoader[Any],
     criterion: nn.Module,
     optimizer: torch.optim.Optimizer,
-    scaler: torch.amp.GradScaler,
+    scaler: torch.amp.GradScaler | _NoOpGradScaler,
     device: torch.device,
     amp_enabled: bool,
     pin_memory: bool,
-    grad_accum_steps: int = 1,
     max_grad_norm: float | None = 1.0,
 ) -> tuple[float, float]:
-    """Huấn luyện mô hình qua 1 epoch với hỗ trợ AMP, Gradient Accumulation và Clipping.
+    """Huấn luyện mô hình qua 1 epoch với AMP FP16 và Gradient Clipping.
 
     Trả về `(train_loss, train_accuracy)`.
     """
-    if grad_accum_steps < 1:
-        raise ValueError(f"grad_accum_steps phải >= 1, nhận được {grad_accum_steps}")
-    num_batches = len(loader)
-    if num_batches == 0:
+    if len(loader) == 0:
         raise ValueError("train_loader rỗng (0 batch).")
 
     model.train()
@@ -99,26 +85,19 @@ def train_one_epoch(
     total_correct = torch.zeros((), device=device, dtype=torch.int64)
     total_samples = 0
 
-    for step, (images, labels) in enumerate(loader, start=1):
+    for images, labels in loader:
         images = images.to(device, non_blocking=pin_memory)
         labels = labels.to(device, non_blocking=pin_memory)
 
-        amp_context = torch.amp.autocast("cuda", enabled=True) if amp_enabled and device.type == "cuda" else nullcontext()
-        with amp_context:
+        with amp_context(amp_enabled, device):
             logits = model(images)
-            raw_loss = criterion(logits, labels)
-            window_start = ((step - 1) // grad_accum_steps) * grad_accum_steps
-            actual_steps = min(grad_accum_steps, num_batches - window_start)
-            scaled_loss = raw_loss / actual_steps
+            loss = criterion(logits, labels)
 
-        scaler.scale(scaled_loss).backward()
-
-        should_step = (step % grad_accum_steps == 0) or (step == num_batches)
-        if should_step:
-            _optimizer_step(model, optimizer, scaler, max_grad_norm)
+        scaler.scale(loss).backward()
+        _optimizer_step(model, optimizer, scaler, max_grad_norm)
 
         batch_size = labels.size(0)
-        total_loss += raw_loss.detach().to(torch.float64) * batch_size
+        total_loss += loss.detach().to(torch.float64) * batch_size
         total_correct += (logits.argmax(dim=1) == labels).sum()
         total_samples += batch_size
 
@@ -141,7 +120,7 @@ def evaluate_one_epoch(
         raise ValueError("val_loader rỗng (0 batch).")
 
     model.eval()
-    total_loss = 0.0
+    total_loss = torch.zeros((), device=device, dtype=torch.float64)
     total_samples = 0
     all_preds: list[np.ndarray] = []
     all_targets: list[np.ndarray] = []
@@ -152,23 +131,30 @@ def evaluate_one_epoch(
             images = images.to(device, non_blocking=pin_memory)
             labels = labels.to(device, non_blocking=pin_memory)
 
-            amp_context = torch.amp.autocast("cuda", enabled=True) if amp_enabled and device.type == "cuda" else nullcontext()
-            with amp_context:
+            with amp_context(amp_enabled, device):
                 logits = model(images)
                 loss = criterion(logits, labels)
                 num_classes = int(logits.shape[1])
 
-            total_loss += float(loss.item()) * labels.size(0)
+            total_loss += loss.detach().to(torch.float64) * labels.size(0)
             total_samples += labels.size(0)
             all_preds.append(logits.argmax(dim=1).cpu().numpy())
             all_targets.append(labels.cpu().numpy())
 
     y_pred = np.concatenate(all_preds)
     y_true = np.concatenate(all_targets)
-    val_loss = total_loss / total_samples
+    val_loss = float((total_loss / total_samples).item())
     val_acc = float((y_pred == y_true).mean())
     assert num_classes is not None
-    val_macro_f1 = float(f1_score(y_true, y_pred, labels=list(range(num_classes)), average="macro", zero_division=0))
+    val_macro_f1 = float(
+        f1_score(
+            y_true,
+            y_pred,
+            labels=list(range(num_classes)),
+            average="macro",
+            zero_division=0,
+        )
+    )
     return val_loss, val_acc, val_macro_f1
 
 
@@ -176,15 +162,12 @@ def save_checkpoint(
     checkpoint_path: str | Path,
     epoch: int,
     model: nn.Module,
-    optimizer: torch.optim.Optimizer,
-    scheduler: Any,
     best_val_macro_f1: float,
     val_loss: float,
     class_names: list[str],
-    history: list[dict[str, Any]],
     config: TrainingConfig | dict[str, Any],
 ) -> Path:
-    """Lưu trạng thái mô hình tốt nhất vào file `.pth` theo chuẩn định nghĩa."""
+    """Lưu gọn trọng số mô hình tốt nhất cùng metadata vào file `.pth` theo chuẩn nguyên tử."""
     path = Path(checkpoint_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -192,12 +175,9 @@ def save_checkpoint(
     payload = {
         "epoch": int(epoch),
         "model_state_dict": model.state_dict(),
-        "optimizer_state_dict": optimizer.state_dict(),
-        "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
         "best_val_macro_f1": float(best_val_macro_f1),
         "val_loss": float(val_loss),
         "class_names": list(class_names),
-        "history": list(history),
         "config": config_payload,
     }
     temp_path = path.with_suffix(path.suffix + ".tmp")
@@ -214,20 +194,11 @@ def load_checkpoint(
     checkpoint_path: str | Path,
     model: nn.Module,
     device: torch.device,
-    optimizer: torch.optim.Optimizer | None = None,
-    scheduler: Any = None,
 ) -> dict[str, Any]:
-    """Kiểm tra tồn tại và nạp trọng số từ file checkpoint `.pth`."""
+    """Kiểm tra tồn tại và nạp trọng số mô hình từ file checkpoint `.pth`."""
     checkpoint = load_checkpoint_data(checkpoint_path, device)
-
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
-
-    if optimizer is not None and checkpoint.get("optimizer_state_dict") is not None:
-        optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-    if scheduler is not None and checkpoint.get("scheduler_state_dict") is not None:
-        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
-
     return checkpoint
 
 
@@ -294,7 +265,7 @@ def fit_model(
     max_epochs: int,
     early_stopping_patience: int,
 ) -> dict[str, Any]:
-    """Điều phối vòng lặp huấn luyện, lưu `best_{MODEL_NAME}.pth` và Early Stopping.
+    """Điều phối vòng lặp huấn luyện, lưu `best_{run_id}.pth` và Early Stopping.
 
     Chỉ lưu checkpoint khi `val_macro_f1` đạt đỉnh mới để tránh chọn nhầm mô hình bị overfit
     hoặc thiên vị các lớp chiếm đa số.
@@ -307,38 +278,23 @@ def fit_model(
         raise ValueError("max_epochs và early_stopping_patience phải >= 1.")
 
     model = model.to(device)
-    dataset = getattr(train_loader, "dataset", None)
-    preprocess = getattr(dataset, "preprocess_kwargs", {})
-    if preprocess:
-        config.norm_mode = str(preprocess.get("norm_mode", config.norm_mode))
-        config.norm_mean = tuple(float(v) for v in preprocess["mean"]) if preprocess.get("mean") is not None else None
-        config.norm_std = tuple(float(v) for v in preprocess["std"]) if preprocess.get("std") is not None else None
-        config.input_size = tuple(int(v) for v in preprocess.get("size", config.input_size))
     config.run_id = config.experiment_id
-    checkpoint_config = config.to_dict()
-    checkpoint_config["preprocess_kwargs"] = dict(preprocess) if preprocess else None
     amp_enabled, pin_memory = resolve_runtime_flags(device)
     if amp_enabled and device.type == "cuda":
-        try:
-            scaler = torch.amp.GradScaler("cuda", enabled=True)
-        except (AttributeError, TypeError):  # PyTorch versions before torch.amp.GradScaler
-            scaler = torch.cuda.amp.GradScaler(enabled=True)
+        scaler: torch.amp.GradScaler | _NoOpGradScaler = torch.amp.GradScaler("cuda", enabled=True)
     else:
         scaler = _NoOpGradScaler()
-    clip_norm = config.max_grad_norm if config.model_name == "resnet18_improved" else None
 
     best_val_macro_f1 = -1.0
     best_epoch = 0
     no_improve_epochs = 0
     history: list[dict[str, Any]] = []
     ckpt_path = config.checkpoint_path
-    if ckpt_path.exists() and not config.overwrite:
-        warnings.warn(f"Checkpoint đích đã tồn tại và sẽ được cập nhật: {ckpt_path}", RuntimeWarning, stacklevel=2)
 
     print(
         f"Bắt đầu train '{config.model_name}' trên {device} | "
-        f"batch_size={config.batch_size}, grad_accum={config.grad_accum_steps}, "
-        f"num_workers={config.num_workers}, AMP={amp_enabled}, pin_memory={pin_memory}"
+        f"batch_size={config.batch_size}, num_workers={config.num_workers}, "
+        f"max_grad_norm={config.max_grad_norm}, AMP={amp_enabled}, pin_memory={pin_memory}"
     )
 
     for epoch in range(1, max_epochs + 1):
@@ -353,8 +309,7 @@ def fit_model(
             device=device,
             amp_enabled=amp_enabled,
             pin_memory=pin_memory,
-            grad_accum_steps=config.grad_accum_steps,
-            max_grad_norm=clip_norm,
+            max_grad_norm=config.max_grad_norm,
         )
         val_loss, val_acc, val_macro_f1 = evaluate_one_epoch(
             model=model,
@@ -384,13 +339,10 @@ def fit_model(
                 checkpoint_path=ckpt_path,
                 epoch=epoch,
                 model=model,
-                optimizer=optimizer,
-                scheduler=scheduler,
                 best_val_macro_f1=best_val_macro_f1,
                 val_loss=val_loss,
                 class_names=class_names,
-                history=history,
-                config=checkpoint_config,
+                config=config,
             )
         else:
             no_improve_epochs += 1
@@ -416,4 +368,3 @@ def fit_model(
         "best_val_macro_f1": best_val_macro_f1,
         "history": history,
     }
-
