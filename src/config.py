@@ -48,7 +48,8 @@ class TrainingConfig:
     num_classes: int = 15
     max_grad_norm: float | None = field(default=_AUTO)
     checkpoint_dir: str = "./checkpoints"
-    results_dir: str = "./results/metrics"
+    results_dir: str = "./results/metrics/model"
+    figures_dir: str = "./results/figures/model"
     norm_mode: str = field(default=_AUTO)
     norm_mean: tuple[float, float, float] | None = None
     norm_std: tuple[float, float, float] | None = None
@@ -88,6 +89,11 @@ class TrainingConfig:
     def results_path(self) -> Path:
         """Thư mục lưu file JSON kết quả thực nghiệm."""
         return Path(self.results_dir)
+
+    @property
+    def figures_path(self) -> Path:
+        """Thư mục lưu biểu đồ đường cong huấn luyện của mô hình."""
+        return Path(self.figures_dir)
 
     def to_dict(self) -> dict[str, Any]:
         """Xuất cấu hình dạng dict thuần JSON-serializable để lưu vào checkpoint và báo cáo."""
