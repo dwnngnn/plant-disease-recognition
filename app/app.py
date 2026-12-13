@@ -6,22 +6,25 @@ import hashlib
 import json
 import sqlite3
 import sys
-import tempfile
+import time
 from contextlib import closing
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import streamlit as st
+import torch
 from PIL import Image, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.config import get_device
-from src.inference import load_inference_model, predict_single_image
+from src.checkpoint import load_model_from_checkpoint
+from src.config import amp_context, get_device, resolve_runtime_flags
+from src.preprocessing import IMAGENET_MEAN, IMAGENET_STD, preprocess_image
 
 
 APP_TITLE = "Plant Disease Recognition"
@@ -103,7 +106,7 @@ def _load_history(limit: int = 30) -> list[sqlite3.Row]:
 @st.cache_resource(show_spinner="Đang nạp mô hình...")
 def _get_model(checkpoint_path: str, checkpoint_mtime_ns: int):
     del checkpoint_mtime_ns  # Included in the cache key to reload changed checkpoints.
-    return load_inference_model(checkpoint_path, device=get_device())
+    return load_model_from_checkpoint(checkpoint_path, device=get_device())
 
 
 def _format_label(label: str) -> str:
@@ -133,43 +136,72 @@ def _split_class_label(label: str) -> tuple[str, str]:
     return normalized, ""
 
 
-def _run_prediction(
-    image_name: str,
-    image_bytes: bytes,
-    checkpoint_path: Path,
-) -> dict[str, Any]:
-    try:
-        with Image.open(BytesIO(image_bytes)) as image:
-            image.load()
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise ValueError("Tệp tải lên không phải ảnh hợp lệ hoặc ảnh bị hỏng.") from exc
+def _preprocessing_from_checkpoint(
+    checkpoint: dict[str, Any],
+) -> tuple[tuple[float, ...], tuple[float, ...], tuple[int, int]]:
+    cfg = checkpoint.get("config") or {}
+    if not all(key in cfg and cfg[key] is not None for key in ("norm_mean", "norm_std", "input_size")):
+        model_name = cfg.get("model_name", cfg.get("MODEL_NAME", "unknown"))
+        if model_name in ("simple_cnn", "unknown"):
+            raise ValueError("Checkpoint thiếu norm_mean/norm_std/input_size.")
+        return IMAGENET_MEAN, IMAGENET_STD, (224, 224)
+    mean, std, size = tuple(cfg["norm_mean"]), tuple(cfg["norm_std"]), tuple(cfg["input_size"])
+    return mean, std, (int(size[0]), int(size[1]))
 
-    model, _, checkpoint = _get_model(
+
+def _run_prediction(
+    rgb_image: Image.Image,
+    checkpoint_path: Path,
+    top_k: int = 3,
+) -> dict[str, Any]:
+    device = get_device()
+    amp_enabled, _ = resolve_runtime_flags(device)
+    model, class_names, checkpoint = _get_model(
         str(checkpoint_path), checkpoint_path.stat().st_mtime_ns
     )
+    mean, std, input_size = _preprocessing_from_checkpoint(checkpoint)
+    processed = preprocess_image(
+        np.asarray(rgb_image.convert("RGB"), dtype=np.uint8),
+        size=input_size,
+        interpolation="bilinear",
+        denoise=None,
+        enhance=None,
+        normalize=True,
+        mean=mean,
+        std=std,
+    )
+    input_tensor = (
+        torch.from_numpy(np.ascontiguousarray(np.transpose(processed, (2, 0, 1))))
+        .unsqueeze(0)
+        .to(device)
+    )
 
-    suffix = Path(image_name).suffix.lower()
-    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
-        suffix = ".jpg"
+    is_cuda = device.type == "cuda"
+    with torch.inference_mode():
+        with amp_context(amp_enabled, device):
+            _ = model(input_tensor)  # warm-up
+        if is_cuda:
+            torch.cuda.synchronize()
+        start_time = time.perf_counter()
+        with amp_context(amp_enabled, device):
+            logits = model(input_tensor)
+        if is_cuda:
+            torch.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
-    temp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_file:
-            temp_file.write(image_bytes)
-            temp_path = Path(temp_file.name)
-        result = predict_single_image(
-            image_path=temp_path,
-            checkpoint_path=checkpoint_path,
-            top_k=3,
-            model=model,
-            warmup=True,
-            checkpoint_data=checkpoint,
-        )
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-
-    return result
+    probs = torch.softmax(logits.float(), dim=1).squeeze(0)
+    top_probs, top_indices = torch.topk(probs, k=min(top_k, len(class_names)))
+    top_predictions = [
+        {"label": class_names[int(idx)], "probability_pct": round(float(prob) * 100.0, 2)}
+        for prob, idx in zip(top_probs.cpu().tolist(), top_indices.cpu().tolist())
+    ]
+    return {
+        "predicted_label": top_predictions[0]["label"],
+        "confidence": top_predictions[0]["probability_pct"],
+        "top_k_predictions": top_predictions,
+        "inference_time_ms": round(float(elapsed_ms), 3),
+        "latency_mode": "warm_forward",
+    }
 
 
 def _disease_details(label: str) -> tuple[str, str, str]:
@@ -401,11 +433,12 @@ def main() -> None:
             try:
                 with Image.open(BytesIO(image_bytes)) as image:
                     image.load()
-                    st.image(
-                        image.convert("RGB"),
-                        caption=upload.name,
-                        width=420,
-                    )
+                    rgb_image = image.convert("RGB")
+                st.image(
+                    rgb_image,
+                    caption=upload.name,
+                    width=420,
+                )
             except (UnidentifiedImageError, OSError, ValueError):
                 st.error("Không đọc được ảnh này. Hãy chọn lại tệp ảnh hợp lệ.")
                 st.stop()
@@ -416,7 +449,7 @@ def main() -> None:
                 st.session_state.pop("latest_prediction", None)
                 try:
                     with st.spinner("Đang xem xét chiếc lá..."):
-                        prediction = _run_prediction(upload.name, image_bytes, checkpoint_path)
+                        prediction = _run_prediction(rgb_image, checkpoint_path)
                         history_id = _save_prediction(
                             upload.name, image_bytes, checkpoint_path.name, prediction
                         )
