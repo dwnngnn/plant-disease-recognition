@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import random
 import warnings
 from typing import Any
 
@@ -11,18 +10,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from src.config import TrainingConfig, validate_num_classes
-
-
-def seed_worker(worker_id: int) -> None:
-    """Khởi tạo seed độc lập cho mỗi DataLoader worker để tránh trùng ngẫu nhiên."""
-    worker_info = torch.utils.data.get_worker_info()
-    worker_seed = int(worker_info.seed) % (2**32)
-    np.random.seed(worker_seed)
-    random.seed(worker_seed)
-    dataset = worker_info.dataset
-    augmenter = getattr(dataset, "augmenter", None)
-    if augmenter is not None and hasattr(augmenter, "reseed"):
-        augmenter.reseed(worker_seed)
+from src.dataset import seed_worker
 
 
 def _validate_dataset(dataset: Dataset[Any], split_name: str) -> None:
@@ -112,6 +100,7 @@ def build_dataloaders(
         "num_workers": config.num_workers,
         "pin_memory": use_pin_memory,
         "worker_init_fn": worker_init,
+        "persistent_workers": config.num_workers > 0,
     }
 
     return {
