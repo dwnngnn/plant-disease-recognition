@@ -24,3 +24,6 @@ models/**/*.h5
 
 # IDE
 .vscode/
+
+# Local app prediction history
+results/app_history.sqlite3*

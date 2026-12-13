@@ -1,0 +1,9 @@
+{
+  "hardware": "NVIDIA GeForce RTX 2050",
+  "batch_size": 1,
+  "warmup_runs": 20,
+  "benchmark_runs": 100,
+  "amp_enabled": true,
+  "inference_time_ms": 1.7157640000004903,
+  "fps": 582.8307389592708
+}

@@ -1,0 +1,23 @@
+{
+  "selected_model": "LinearSVC_combined_C1.0",
+  "selected_spec": {
+    "model_name": "LinearSVC_combined_C1.0",
+    "estimator": "linearsvc",
+    "feature": "combined",
+    "C": 1.0
+  },
+  "selection_metric": "validation macro-F1 (accuracy as tie-breaker)",
+  "seed": 42,
+  "image_size": [
+    48,
+    48
+  ],
+  "test_metrics": {
+    "accuracy": 0.7062055591467357,
+    "macro_precision": 0.6388204433916292,
+    "macro_recall": 0.6469081988245967,
+    "macro_f1": 0.6415722389956985
+  },
+  "latency_ms_per_image": 0.005188332256214539,
+  "images_per_second": 192740.16208237413
+}

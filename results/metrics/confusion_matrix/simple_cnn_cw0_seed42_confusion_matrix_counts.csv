@@ -1,0 +1,16 @@
+﻿nhãn thật,Pepper__bell___Bacterial_spot,Pepper__bell___healthy,Potato___Early_blight,Potato___Late_blight,Potato___healthy,Tomato_Bacterial_spot,Tomato_Early_blight,Tomato_Late_blight,Tomato_Leaf_Mold,Tomato_Septoria_leaf_spot,Tomato_Spider_mites_Two_spotted_spider_mite,Tomato__Target_Spot,Tomato__Tomato_YellowLeaf__Curl_Virus,Tomato__Tomato_mosaic_virus,Tomato_healthy
+Pepper__bell___Bacterial_spot,150,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+Pepper__bell___healthy,0,221,0,0,0,0,0,0,0,0,0,0,0,0,0
+Potato___Early_blight,0,0,150,0,0,0,0,0,0,0,0,0,0,0,0
+Potato___Late_blight,0,0,0,145,0,0,2,3,0,0,0,0,0,0,0
+Potato___healthy,0,0,0,0,23,0,0,0,0,0,0,0,0,0,0
+Tomato_Bacterial_spot,0,0,0,0,0,317,0,0,0,0,0,0,2,0,0
+Tomato_Early_blight,0,0,0,0,0,3,140,3,0,1,0,3,0,0,0
+Tomato_Late_blight,0,0,0,0,0,0,4,280,0,0,0,0,0,0,1
+Tomato_Leaf_Mold,0,0,0,0,0,0,0,0,143,0,0,0,0,0,0
+Tomato_Septoria_leaf_spot,1,0,0,0,0,0,0,1,0,261,0,2,0,0,0
+Tomato_Spider_mites_Two_spotted_spider_mite,0,0,0,0,0,0,0,0,1,0,251,0,0,0,0
+Tomato__Target_Spot,0,0,0,0,0,0,0,0,0,0,2,208,0,0,1
+Tomato__Tomato_YellowLeaf__Curl_Virus,0,0,0,0,0,1,0,0,1,0,2,0,477,0,0
+Tomato__Tomato_mosaic_virus,0,0,0,0,0,0,0,0,0,0,1,0,0,55,0
+Tomato_healthy,0,1,0,0,0,0,0,0,0,0,0,0,0,0,237
