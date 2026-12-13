@@ -9,7 +9,13 @@ from typing import Any
 
 from torch.utils.data import Dataset
 
-from src.config import TrainingConfig, get_device, resolve_runtime_flags, set_seed
+from src.config import (
+    TrainingConfig,
+    get_device,
+    resolve_runtime_flags,
+    set_seed,
+    sync_preprocessing_config,
+)
 from src.dataloader import build_dataloaders, extract_train_class_counts
 from src.evaluate import evaluate_on_test
 from src.models import build_model, print_parameter_summary
@@ -38,22 +44,18 @@ def run_experiment(
     config: TrainingConfig | None = None,
     pretrained: bool = True,
 ) -> dict[str, Any]:
-    """Chạy trọn vẹn quy trình: tạo DataLoader -> Train -> Lưu Best -> Test & Benchmark.
-
-    Hàm nhận trực tiếp `train_dataset`, `val_dataset`, `test_dataset` và `class_names`
-    đã được chuẩn bị sẵn từ bước tiền xử lý.
-    """
+    """Chạy trọn vẹn quy trình: tạo DataLoader -> Train -> Lưu Best `.pth` -> Test & Lưu 1 file `.json`."""
     cfg = config if config is not None else TrainingConfig()
     if cfg.model_name == "simple_cnn" and cfg.use_class_weights:
-        warnings.warn("simple_cnn không hỗ trợ class weights; use_class_weights được đặt thành False.", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            "simple_cnn không hỗ trợ class weights; use_class_weights được đặt thành False.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
         cfg.use_class_weights = False
+
     repo_root = Path(__file__).resolve().parent.parent
-    prep = getattr(train_dataset, "preprocess_kwargs", {})
-    if prep:
-        cfg.norm_mode = str(prep.get("norm_mode", cfg.norm_mode))
-        cfg.norm_mean = tuple(float(v) for v in prep["mean"]) if prep.get("mean") is not None else None
-        cfg.norm_std = tuple(float(v) for v in prep["std"]) if prep.get("std") is not None else None
-        cfg.input_size = tuple(int(v) for v in prep.get("size", cfg.input_size))
+    sync_preprocessing_config(cfg, train_dataset)
     for field in ("checkpoint_dir", "results_dir"):
         value = Path(getattr(cfg, field))
         setattr(cfg, field, str(value.resolve() if value.is_absolute() else (repo_root / value).resolve()))
@@ -114,6 +116,7 @@ def run_experiment(
         checkpoint_path=train_summary["checkpoint_path"],
         device=device,
         config=cfg,
+        training_history=train_summary["history"],
     )
 
     return {
@@ -143,11 +146,10 @@ def _parse_args() -> argparse.Namespace:
         "--num-workers",
         type=int,
         default=0,
-        help="Số worker đọc dữ liệu (mặc định 0 cho Windows).",
+        help="Số worker đọc dữ liệu (mặc định 0 cho Windows; CLI có thể dùng 2).",
     )
     parser.add_argument("--no-class-weights", action="store_true", help="Tắt Smoothed Class Weights.")
     parser.add_argument("--run-id", type=str, default=None, help="Hậu tố định danh thực nghiệm.")
-    parser.add_argument("--overwrite", action="store_true", help="Cho phép ghi đè artifact cùng run_id.")
     return parser.parse_args()
 
 
@@ -163,22 +165,20 @@ def main() -> None:
     args = _parse_args()
     cfg = TrainingConfig(
         model_name=args.model,
-        use_class_weights=not args.no_class_weights,
+        use_class_weights=False if args.no_class_weights else (args.model == "resnet18_improved"),
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         run_id=args.run_id,
-        overwrite=args.overwrite,
     )
 
     repo_root = Path(__file__).resolve().parent.parent
-    norm_mode = "train" if cfg.model_name == "simple_cnn" else "imagenet"
 
     train_dataset = PlantVillageDataset(
         split="train",
         root=repo_root,
-        augmenter=TrainAugmenter(seed=cfg.seed, target_size=(224, 224)),
+        augmenter=TrainAugmenter(seed=cfg.seed, target_size=cfg.input_size),
         channel_first=True,
-        norm_mode=norm_mode,
+        norm_mode=cfg.norm_mode,
     )
     eval_datasets = {
         split: PlantVillageDataset(
@@ -186,7 +186,7 @@ def main() -> None:
             root=repo_root,
             class_to_idx=train_dataset.class_to_idx,
             channel_first=True,
-            norm_mode=norm_mode,
+            norm_mode=cfg.norm_mode,
         )
         for split in ("val", "test")
     }
