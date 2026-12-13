@@ -16,10 +16,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from src.checkpoint import load_checkpoint_data
+from src.checkpoint import load_model_from_checkpoint
 from src.config import get_device
 from src.dataset import PlantVillageDataset
-from src.models import build_model
 from src.preprocessing import load_rgb_image
 
 
@@ -46,7 +45,6 @@ def compute_gradcam(
         raise ValueError("input_tensor cần có shape (1, C, H, W).")
 
     layer = target_layer or select_target_layer(model)
-    device = input_tensor.device
     was_training = model.training
     model.eval()
 
@@ -328,16 +326,9 @@ def run_gradcam_from_checkpoint(
     if not checkpoint_file.is_absolute():
         checkpoint_file = repo_root / checkpoint_file
     device = get_device()
-    checkpoint = load_checkpoint_data(checkpoint_file, device)
-    class_names = list(checkpoint.get("class_names", []))
-    config = checkpoint.get("config") or {}
-    model_name = str(config.get("model_name", "simple_cnn"))
-    if not class_names:
-        raise ValueError("Checkpoint thiếu class_names.")
-
-    model = build_model(model_name, num_classes=len(class_names), pretrained=False)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model.to(device).eval()
+    model, class_names, checkpoint = load_model_from_checkpoint(
+        checkpoint_file, device=device, fallback_model_name="simple_cnn"
+    )
 
     class_to_idx = {name: index for index, name in enumerate(class_names)}
     dataset = PlantVillageDataset(
