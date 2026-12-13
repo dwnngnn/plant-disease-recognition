@@ -1,12 +1,10 @@
-"""Module đánh giá hiệu năng phân loại trên tập Test, đo tốc độ suy luận và lưu dữ liệu thô."""
+"""Module đánh giá hiệu năng phân loại trên tập Test, đo tốc độ suy luận và lưu 1 file JSON kết quả duy nhất."""
 
 from __future__ import annotations
 
 import json
 import platform
 import time
-import warnings
-from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +14,16 @@ import torch.nn as nn
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
+    confusion_matrix,
     precision_recall_fscore_support,
 )
 from torch.utils.data import DataLoader
 
-from src.config import TrainingConfig, resolve_runtime_flags
+from src.config import TrainingConfig, amp_context, resolve_runtime_flags
 from src.train import load_checkpoint
+
+DEFAULT_WARMUP_RUNS = 20
+DEFAULT_BENCHMARK_RUNS = 100
 
 
 def collect_predictions(
@@ -42,8 +44,7 @@ def collect_predictions(
     with torch.inference_mode():
         for images, labels in test_loader:
             images = images.to(device, non_blocking=pin_memory)
-            amp_context = torch.amp.autocast("cuda", enabled=True) if amp_enabled and device.type == "cuda" else nullcontext()
-            with amp_context:
+            with amp_context(amp_enabled, device):
                 logits = model(images)
             all_preds.append(logits.argmax(dim=1).cpu().numpy())
             all_targets.append(labels.numpy())
@@ -56,7 +57,7 @@ def compute_classification_metrics(
     y_pred: np.ndarray,
     class_names: list[str],
 ) -> dict[str, Any]:
-    """Tính Accuracy, Macro-Precision, Macro-Recall, Macro-F1 và Classification Report từng lớp."""
+    """Tính Accuracy, Macro-P/R/F1, Classification Report từng lớp và Confusion Matrix."""
     if not class_names:
         raise ValueError("class_names không được phép rỗng.")
     if len(y_true) == 0 or len(y_true) != len(y_pred):
@@ -71,15 +72,17 @@ def compute_classification_metrics(
         average="macro",
         zero_division=0,
     )
-    report_kwargs: dict[str, Any] = {
-        "y_true": y_true,
-        "y_pred": y_pred,
-        "labels": label_indices,
-        "target_names": class_names,
-        "digits": 4,
-        "zero_division": 0,
-    }
-    report_dict = classification_report(**report_kwargs, output_dict=True)
+    report_dict = classification_report(
+        y_true=y_true,
+        y_pred=y_pred,
+        labels=label_indices,
+        target_names=class_names,
+        zero_division=0,
+        output_dict=True,
+    )
+    cm = confusion_matrix(y_true, y_pred, labels=label_indices)
+    cm_list: list[list[int]] = [[int(v) for v in row] for row in cm.tolist()]
+
     report_text = "\n".join(
         f"{name:32s} precision={values['precision']:.4f} recall={values['recall']:.4f} "
         f"f1={values['f1-score']:.4f} support={int(values['support'])}"
@@ -94,6 +97,7 @@ def compute_classification_metrics(
         "macro_recall": float(macro_rec),
         "macro_f1": float(macro_f1),
         "per_class_report": report_dict,
+        "confusion_matrix": cm_list,
         "classification_report_text": report_text,
     }
 
@@ -110,14 +114,13 @@ def _run_forward_passes(
     dummy_input: torch.Tensor,
     num_runs: int,
     amp_enabled: bool,
-    is_cuda: bool,
+    device: torch.device,
 ) -> None:
     """Thực thi `num_runs` lượt forward và đồng bộ CUDA nếu chạy trên GPU."""
     for _ in range(num_runs):
-        amp_context = torch.amp.autocast("cuda", enabled=True) if amp_enabled and is_cuda else nullcontext()
-        with amp_context:
+        with amp_context(amp_enabled, device):
             _ = model(dummy_input)
-    if is_cuda:
+    if device.type == "cuda":
         torch.cuda.synchronize()
 
 
@@ -125,11 +128,15 @@ def benchmark_inference_speed(
     model: nn.Module,
     device: torch.device,
     input_size: tuple[int, int, int, int] = (1, 3, 224, 224),
-    warmup_runs: int = 20,
-    benchmark_runs: int = 100,
+    warmup_runs: int = DEFAULT_WARMUP_RUNS,
+    benchmark_runs: int = DEFAULT_BENCHMARK_RUNS,
     amp_enabled: bool = False,
 ) -> dict[str, Any]:
-    """Đo độ trễ (ms/img) và tốc độ (FPS) ở `batch_size=1` có bước warm-up và `synchronize()`."""
+    """Đo độ trễ lan truyền tiến của mô hình (**model forward latency**, ms/img) và FPS ở `batch_size=1`.
+
+    Lưu ý: Chỉ đo thời gian forward pass trên thiết bị tính toán (có warm-up và `torch.cuda.synchronize()`),
+    chưa bao gồm thời gian đọc file ảnh từ đĩa và tiền xử lý trên CPU.
+    """
     if input_size[0] != 1:
         raise ValueError(f"Benchmark độ trễ yêu cầu batch_size=1, nhận được {input_size[0]}")
     if warmup_runs < 0 or benchmark_runs < 1:
@@ -137,14 +144,13 @@ def benchmark_inference_speed(
 
     model.eval()
     dummy_input = torch.randn(input_size, device=device)
-    is_cuda = device.type == "cuda"
 
     with torch.inference_mode():
         if warmup_runs > 0:
-            _run_forward_passes(model, dummy_input, warmup_runs, amp_enabled, is_cuda)
+            _run_forward_passes(model, dummy_input, warmup_runs, amp_enabled, device)
 
         start_time = time.perf_counter()
-        _run_forward_passes(model, dummy_input, benchmark_runs, amp_enabled, is_cuda)
+        _run_forward_passes(model, dummy_input, benchmark_runs, amp_enabled, device)
         total_sec = time.perf_counter() - start_time
 
     ms_per_img = (total_sec / benchmark_runs) * 1000.0
@@ -155,6 +161,7 @@ def benchmark_inference_speed(
         "warmup_runs": warmup_runs,
         "benchmark_runs": benchmark_runs,
         "amp_enabled": amp_enabled,
+        "latency_scope": "model_forward_only",
         "inference_time_ms": float(ms_per_img),
         "fps": float(fps),
     }
@@ -164,8 +171,6 @@ def print_evaluation_report(
     metrics: dict[str, Any],
     speed_stats: dict[str, Any],
     model_name: str,
-    run_id: str | None = None,
-    overwrite: bool = False,
 ) -> None:
     """In bảng tổng hợp hiệu năng phân loại, Classification Report và tốc độ phần cứng."""
     sep = "=" * 72
@@ -178,9 +183,9 @@ def print_evaluation_report(
     print(f"Macro-Recall         : {metrics['macro_recall']:.4f}")
     print(f"Macro-F1 (Trọng tâm) : {metrics['macro_f1']:.4f}")
     print("-" * 72)
-    print("HIỆU NĂNG TÍNH TOÁN (Batch Size = 1):")
+    print("HIỆU NĂNG TÍNH TOÁN (Batch Size = 1 — Model Forward Latency):")
     print(f"Phần cứng            : {speed_stats['hardware']}")
-    print(f"Inference Time       : {speed_stats['inference_time_ms']:.3f} ms/img")
+    print(f"Model Forward Time   : {speed_stats['inference_time_ms']:.3f} ms/img (chưa gồm I/O & tiền xử lý CPU)")
     print(f"Throughput (FPS)     : {speed_stats['fps']:.2f} img/s")
     print("-" * 72)
     print("CLASSIFICATION REPORT TỪNG LỚP:")
@@ -197,19 +202,16 @@ def save_test_artifacts(
     output_dir: str | Path,
     model_name: str,
     run_id: str | None = None,
-    overwrite: bool = False,
-) -> tuple[Path, Path]:
-    """Lưu `metrics` ra `.json` và `y_true`/`y_pred`/`class_names` ra `.npz` để bàn giao."""
+    training_history: list[dict[str, Any]] | None = None,
+) -> Path:
+    """Gộp toàn bộ kết quả (metrics, confusion_matrix, predictions, benchmark, history) vào 1 file `.json` duy nhất."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     artifact_id = run_id or model_name
     json_path = out_dir / f"{artifact_id}_test_metrics.json"
-    npz_path = out_dir / f"{artifact_id}_test_predictions.npz"
-    if not overwrite and (json_path.exists() or npz_path.exists()):
-        warnings.warn(f"Artifact đích đã tồn tại cho run '{artifact_id}': {out_dir}", RuntimeWarning, stacklevel=2)
 
-    json_payload = {
+    json_payload: dict[str, Any] = {
         "model_name": model_name,
         "run_id": artifact_id,
         "class_names": list(class_names),
@@ -220,22 +222,22 @@ def save_test_artifacts(
             "macro_recall": metrics["macro_recall"],
             "macro_f1": metrics["macro_f1"],
             "per_class_report": metrics["per_class_report"],
+            "confusion_matrix": metrics["confusion_matrix"],
+        },
+        "predictions": {
+            "y_true": [int(v) for v in y_true.tolist()],
+            "y_pred": [int(v) for v in y_pred.tolist()],
         },
         "hardware_benchmark": speed_stats,
     }
+    if training_history is not None:
+        json_payload["training_history"] = list(training_history)
+
     json_path.write_text(
         json.dumps(json_payload, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
-
-    np.savez_compressed(
-        npz_path,
-        y_true=y_true,
-        y_pred=y_pred,
-        class_names=np.asarray(class_names),
-        run_id=np.asarray(artifact_id),
-    )
-    return json_path, npz_path
+    return json_path
 
 
 def evaluate_on_test(
@@ -245,8 +247,9 @@ def evaluate_on_test(
     checkpoint_path: str | Path,
     device: torch.device,
     config: TrainingConfig,
+    training_history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Nạp checkpoint tốt nhất, đánh giá trên tập Test, đo tốc độ và xuất JSON/NPZ."""
+    """Nạp checkpoint tốt nhất, đánh giá trên tập Test, đo tốc độ và lưu 1 file JSON duy nhất."""
     checkpoint = load_checkpoint(checkpoint_path, model, device)
     ckpt_classes = checkpoint.get("class_names")
     if ckpt_classes is not None and list(ckpt_classes) != list(class_names):
@@ -260,13 +263,11 @@ def evaluate_on_test(
         model=model,
         device=device,
         input_size=(1, 3, *config.input_size),
-        warmup_runs=config.warmup_runs,
-        benchmark_runs=config.benchmark_runs,
         amp_enabled=amp_enabled,
     )
 
     print_evaluation_report(metrics, speed_stats, config.model_name)
-    json_path, npz_path = save_test_artifacts(
+    json_path = save_test_artifacts(
         metrics=metrics,
         speed_stats=speed_stats,
         y_true=y_true,
@@ -275,9 +276,9 @@ def evaluate_on_test(
         output_dir=config.results_path,
         model_name=config.model_name,
         run_id=config.experiment_id,
-        overwrite=config.overwrite,
+        training_history=training_history,
     )
-    print(f"Đã lưu kết quả bàn giao:\n  - JSON: {json_path}\n  - NPZ : {npz_path}")
+    print(f"Đã lưu toàn bộ kết quả thực nghiệm vào 1 file JSON duy nhất: {json_path}")
 
     return {
         "metrics": metrics,
@@ -285,5 +286,4 @@ def evaluate_on_test(
         "y_true": y_true,
         "y_pred": y_pred,
         "json_path": str(json_path),
-        "npz_path": str(npz_path),
     }
