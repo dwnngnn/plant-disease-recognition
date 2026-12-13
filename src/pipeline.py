@@ -56,7 +56,7 @@ def run_experiment(
 
     repo_root = Path(__file__).resolve().parent.parent
     sync_preprocessing_config(cfg, train_dataset)
-    for field in ("checkpoint_dir", "results_dir"):
+    for field in ("checkpoint_dir", "results_dir", "figures_dir"):
         value = Path(getattr(cfg, field))
         setattr(cfg, field, str(value.resolve() if value.is_absolute() else (repo_root / value).resolve()))
     _validate_class_names(class_names, cfg.num_classes)
