@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 import torch
 import torch.nn as nn
@@ -240,6 +241,43 @@ def save_test_artifacts(
     return json_path
 
 
+def save_training_curves(
+    training_history: list[dict[str, Any]],
+    output_dir: str | Path,
+    run_id: str,
+) -> Path:
+    """Vẽ và lưu biểu đồ Train/Val Loss và Accuracy/Macro-F1 vào `results/figures/model/`."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fig_path = out_dir / f"{run_id}_training_curves.png"
+
+    epochs = [int(e["epoch"]) for e in training_history]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.5))
+
+    ax1.plot(epochs, [e["train_loss"] for e in training_history], label="Train Loss", marker="o", markersize=3)
+    ax1.plot(epochs, [e["val_loss"] for e in training_history], label="Val Loss", marker="o", markersize=3)
+    ax1.set_title(f"{run_id} — Loss")
+    ax1.set_xlabel("Epoch")
+    ax1.set_ylabel("Loss")
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
+
+    ax2.plot(epochs, [e["train_acc"] for e in training_history], label="Train Acc", marker="o", markersize=3)
+    ax2.plot(epochs, [e["val_acc"] for e in training_history], label="Val Acc", marker="o", markersize=3)
+    ax2.plot(epochs, [e["val_macro_f1"] for e in training_history], label="Val Macro-F1", marker="s", markersize=3)
+    ax2.set_title(f"{run_id} — Accuracy & Macro-F1")
+    ax2.set_xlabel("Epoch")
+    ax2.set_ylabel("Score")
+    ax2.set_ylim(0.0, 1.02)
+    ax2.grid(True, alpha=0.3)
+    ax2.legend()
+
+    fig.tight_layout()
+    fig.savefig(fig_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return fig_path
+
+
 def evaluate_on_test(
     model: nn.Module,
     test_loader: DataLoader[Any],
@@ -280,10 +318,20 @@ def evaluate_on_test(
     )
     print(f"Đã lưu toàn bộ kết quả thực nghiệm vào 1 file JSON duy nhất: {json_path}")
 
+    figure_path: Path | None = None
+    if training_history:
+        figure_path = save_training_curves(
+            training_history=training_history,
+            output_dir=config.figures_path,
+            run_id=config.experiment_id,
+        )
+        print(f"Đã lưu biểu đồ huấn luyện: {figure_path}")
+
     return {
         "metrics": metrics,
         "speed_stats": speed_stats,
         "y_true": y_true,
         "y_pred": y_pred,
         "json_path": str(json_path),
+        "figure_path": str(figure_path) if figure_path is not None else None,
     }
