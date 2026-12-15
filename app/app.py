@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.checkpoint import load_model_from_checkpoint
-from src.config import amp_context, get_device, resolve_runtime_flags
+from src.config import get_device
 from src.preprocessing import IMAGENET_MEAN, IMAGENET_STD, preprocess_image
 
 
@@ -31,8 +31,8 @@ APP_TITLE = "Plant Disease Recognition"
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 HISTORY_DB = ROOT / "results" / "app_history.sqlite3"
 CHECKPOINTS = {
-    "ResNet18": ROOT / "checkpoints" / "best_resnet18_improved_cw1_seed42.pth",
-    "CNN": ROOT / "checkpoints" / "best_simple_cnn_cw0_seed42.pth",
+    "ResNet18": ROOT / "results" / "metrics" / "checkpoints" / "best_resnet18_improved_cw1_seed42.pth",
+    "CNN": ROOT / "results" / "metrics" / "checkpoints" / "best_simple_cnn_cw0_seed42.pth",
 }
 
 
@@ -155,7 +155,7 @@ def _run_prediction(
     top_k: int = 3,
 ) -> dict[str, Any]:
     device = get_device()
-    amp_enabled, _ = resolve_runtime_flags(device)
+    is_cuda = device.type == "cuda"
     model, class_names, checkpoint = _get_model(
         str(checkpoint_path), checkpoint_path.stat().st_mtime_ns
     )
@@ -176,14 +176,13 @@ def _run_prediction(
         .to(device)
     )
 
-    is_cuda = device.type == "cuda"
     with torch.inference_mode():
-        with amp_context(amp_enabled, device):
+        with torch.amp.autocast(device.type, enabled=is_cuda):
             _ = model(input_tensor)  # warm-up
         if is_cuda:
             torch.cuda.synchronize()
         start_time = time.perf_counter()
-        with amp_context(amp_enabled, device):
+        with torch.amp.autocast(device.type, enabled=is_cuda):
             logits = model(input_tensor)
         if is_cuda:
             torch.cuda.synchronize()

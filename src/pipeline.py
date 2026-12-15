@@ -1,22 +1,10 @@
-"""Pipeline tổng hợp kết nối Config, DataLoader, Model, Trainer và Evaluator."""
-
-from __future__ import annotations
+"""Pipeline tổng hợp: Config -> DataLoader -> Model -> Train -> Test."""
 
 import argparse
-import warnings
 from pathlib import Path
-from typing import Any
 
-from torch.utils.data import Dataset
-
-from src.config import (
-    TrainingConfig,
-    get_device,
-    resolve_runtime_flags,
-    set_seed,
-    sync_preprocessing_config,
-)
-from src.dataloader import build_dataloaders, extract_train_class_counts
+from src.config import TrainingConfig, get_device, set_seed, sync_preprocessing_config
+from src.dataloader import build_dataloaders
 from src.evaluate import evaluate_on_test
 from src.models import build_model, print_parameter_summary
 from src.optimization import (
@@ -28,72 +16,35 @@ from src.optimization import (
 from src.train import fit_model
 
 
-def _validate_class_names(class_names: list[str], num_classes: int) -> None:
-    """Kiểm tra danh sách tên lớp đầu vào hợp lệ và khớp với `num_classes`."""
-    if not class_names or len(class_names) != num_classes:
-        raise ValueError(
-            f"class_names phải có đúng {num_classes} tên lớp, nhận được {len(class_names)}."
-        )
-
-
-def run_experiment(
-    train_dataset: Dataset[Any],
-    val_dataset: Dataset[Any],
-    test_dataset: Dataset[Any],
-    class_names: list[str],
-    config: TrainingConfig | None = None,
-    pretrained: bool = True,
-) -> dict[str, Any]:
-    """Chạy trọn vẹn quy trình: tạo DataLoader -> Train -> Lưu Best `.pth` -> Test & Lưu 1 file `.json`."""
+def run_experiment(train_dataset, val_dataset, test_dataset, class_names, config=None, pretrained=True):
+    """Chạy trọn quy trình: tạo DataLoader -> Train -> Lưu best .pth -> Test -> Lưu kết quả."""
     cfg = config if config is not None else TrainingConfig()
-    if cfg.model_name == "simple_cnn" and cfg.use_class_weights:
-        warnings.warn(
-            "simple_cnn không hỗ trợ class weights; use_class_weights được đặt thành False.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-        cfg.use_class_weights = False
 
+    if len(class_names) != cfg.num_classes:
+        raise ValueError(f"class_names phải có đúng {cfg.num_classes} tên lớp, nhận được {len(class_names)}.")
+
+    # Đường dẫn tương đối sẽ tính từ thư mục gốc của repo
     repo_root = Path(__file__).resolve().parent.parent
+    output_root = Path(cfg.output_root)
+    if not output_root.is_absolute():
+        output_root = repo_root / output_root
+    cfg.output_root = str(output_root.resolve())
     sync_preprocessing_config(cfg, train_dataset)
-    for field in ("checkpoint_dir", "results_dir", "figures_dir"):
-        value = Path(getattr(cfg, field))
-        setattr(cfg, field, str(value.resolve() if value.is_absolute() else (repo_root / value).resolve()))
-    _validate_class_names(class_names, cfg.num_classes)
 
     set_seed(cfg.seed)
     device = get_device()
-    _, pin_memory = resolve_runtime_flags(device)
 
     loaders = build_dataloaders(
-        train_dataset=train_dataset,
-        val_dataset=val_dataset,
-        test_dataset=test_dataset,
-        config=cfg,
-        pin_memory=pin_memory,
+        train_dataset, val_dataset, test_dataset, cfg, pin_memory=device.type == "cuda"
     )
 
-    train_counts = None
-    if cfg.model_name == "resnet18_improved" and cfg.use_class_weights:
-        train_counts = extract_train_class_counts(train_dataset, cfg.num_classes)
-
-    model = build_model(
-        model_name=cfg.model_name,
-        num_classes=cfg.num_classes,
-        pretrained=pretrained,
-    ).to(device)
+    model = build_model(cfg.model_name, num_classes=cfg.num_classes, pretrained=pretrained).to(device)
     param_stats = print_parameter_summary(model, cfg.model_name)
 
-    criterion = build_loss_fn(
-        model_name=cfg.model_name,
-        num_classes=cfg.num_classes,
-        device=device,
-        use_class_weights=cfg.use_class_weights,
-        train_counts=train_counts,
-    )
+    criterion = build_loss_fn(cfg.model_name)
     optimizer = build_optimizer(model, cfg.model_name)
-    max_epochs, early_stopping_patience = get_training_schedule_params(cfg.model_name)
-    scheduler = build_scheduler(optimizer, cfg.model_name, max_epochs=max_epochs)
+    max_epochs, patience = get_training_schedule_params(cfg.model_name)
+    scheduler = build_scheduler(optimizer, cfg.model_name, max_epochs)
 
     train_summary = fit_model(
         model=model,
@@ -106,9 +57,8 @@ def run_experiment(
         class_names=class_names,
         device=device,
         max_epochs=max_epochs,
-        early_stopping_patience=early_stopping_patience,
+        early_stopping_patience=patience,
     )
-
     test_summary = evaluate_on_test(
         model=model,
         test_loader=loaders["test"],
@@ -118,7 +68,6 @@ def run_experiment(
         config=cfg,
         training_history=train_summary["history"],
     )
-
     return {
         "config": cfg.to_dict(),
         "params": param_stats,
@@ -126,80 +75,49 @@ def run_experiment(
         "test": test_summary,
     }
 
-
-def _parse_args() -> argparse.Namespace:
-    """Đọc tham số dòng lệnh để chạy trực tiếp pipeline trên dữ liệu PlantVillage có sẵn."""
-    parser = argparse.ArgumentParser(description="Huấn luyện và đánh giá PlantVillage trên RTX 2050.")
-    parser.add_argument(
-        "--model",
-        type=str,
-        default="resnet18_improved",
-        choices=["simple_cnn", "resnet18_improved"],
-    )
-    parser.add_argument(
-        "--batch-size",
-        type=int,
-        default=32,
-        help="Kích thước batch (mặc định 32 cho RTX 2050).",
-    )
-    parser.add_argument(
-        "--num-workers",
-        type=int,
-        default=0,
-        help="Số worker đọc dữ liệu (mặc định 0 cho Windows; CLI có thể dùng 2).",
-    )
-    parser.add_argument("--no-class-weights", action="store_true", help="Tắt Smoothed Class Weights.")
-    parser.add_argument("--run-id", type=str, default=None, help="Hậu tố định danh thực nghiệm.")
+def _parse_args():
+    parser = argparse.ArgumentParser(description="Huấn luyện và đánh giá PlantVillage.")
+    parser.add_argument("--model", default="resnet18_improved", choices=["simple_cnn", "resnet18_improved"])
+    parser.add_argument("--batch-size", type=int, default=32, help="Mặc định 32 cho RTX 2050.")
+    parser.add_argument("--num-workers", type=int, default=0, help="Mặc định 0 cho Windows.")
+    parser.add_argument("--run-id", default=None, help="Hậu tố định danh thực nghiệm.")
     return parser.parse_args()
 
-
-def main() -> None:
-    """Run from repository root with `python -m src.pipeline`.
-
-    Relative checkpoint and result paths are resolved against this repository.
-    If the module cannot be imported, change to the repository root first.
-    """
+def main():
+    """Chạy từ thư mục gốc repo: python -m src.pipeline"""
     from src.augmentation import TrainAugmenter
     from src.dataset import PlantVillageDataset
 
     args = _parse_args()
     cfg = TrainingConfig(
         model_name=args.model,
-        use_class_weights=False if args.no_class_weights else (args.model == "resnet18_improved"),
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         run_id=args.run_id,
     )
-
     repo_root = Path(__file__).resolve().parent.parent
 
     train_dataset = PlantVillageDataset(
         split="train",
         root=repo_root,
         augmenter=TrainAugmenter(seed=cfg.seed, target_size=cfg.input_size),
-        channel_first=True,
         norm_mode=cfg.norm_mode,
     )
-    eval_datasets = {
-        split: PlantVillageDataset(
+    val_dataset, test_dataset = [
+        PlantVillageDataset(
             split=split,
             root=repo_root,
             class_to_idx=train_dataset.class_to_idx,
-            channel_first=True,
             norm_mode=cfg.norm_mode,
         )
         for split in ("val", "test")
-    }
+    ]
 
     run_experiment(
-        train_dataset=train_dataset,
-        val_dataset=eval_datasets["val"],
-        test_dataset=eval_datasets["test"],
+        train_dataset, val_dataset, test_dataset,
         class_names=train_dataset.idx_to_class,
         config=cfg,
-        pretrained=True,
     )
-
 
 if __name__ == "__main__":
     main()
