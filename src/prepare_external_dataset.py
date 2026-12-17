@@ -39,7 +39,7 @@ PLANTDOC_TO_PLANTVILLAGE: dict[str, str] = {
 
 def load_class_mapping(repo_root: Path) -> tuple[dict[str, int], list[str]]:
     """Đọc class_mapping.json làm nguồn chuẩn duy nhất cho 15 lớp."""
-    mapping_path = repo_root / "results" / "metrics" / "class_mapping.json"
+    mapping_path = repo_root / "results" / "metrics" / "eda" / "class_mapping.json"
     payload = json.loads(mapping_path.read_text(encoding="utf-8"))
     return dict(payload["class_to_idx"]), list(payload["idx_to_class"])
 
@@ -63,7 +63,7 @@ def prepare_external_dataset(root: Path | None = None) -> dict:
     repo_root = root or Path(__file__).resolve().parent.parent
     raw_ext_dir = repo_root / "data" / "external_raw"
     out_ext_dir = repo_root / "data" / "external"
-    metrics_dir = repo_root / "results" / "metrics"
+    metrics_dir = repo_root / "results" / "metrics" / "eda"
 
     if not raw_ext_dir.exists():
         raise FileNotFoundError(f"Không tìm thấy thư mục nguồn PlantDoc: {raw_ext_dir}")

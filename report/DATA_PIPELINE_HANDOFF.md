@@ -23,12 +23,18 @@ plant-disease-recognition/
 │   │   ├── preprocessing/            # 5 biểu đồ Before/After tiền xử lý & Augmentation
 │   │   └── robustness/               # Biểu đồ Robustness (5 nhóm) & External Testing
 │   └── metrics/
-│       ├── blur_laplacian_summary.csv        # Thống kê độ sắc nét/mờ (20.624 ảnh)
-│       ├── class_mapping.json                # Ánh xạ class_to_idx & idx_to_class (0..14)
-│       ├── dataset_summary.csv               # Thống kê 15 lớp (kèm cột class_id 0..14)
-│       ├── external_dataset_summary.csv      # Thống kê 13/15 lớp kiểm thử ngoài miền PlantDoc
-│       ├── preprocessing_augmentation_summary.csv
-│       └── train_rgb_stats.csv               # Mean/Std tính riêng trên tập Train
+│       ├── eda/
+│       │   ├── blur_laplacian_summary.csv    # Thống kê độ sắc nét/mờ (20.624 ảnh)
+│       │   ├── class_mapping.json            # Ánh xạ class_to_idx & idx_to_class (0..14)
+│       │   ├── dataset_summary.csv           # Thống kê 15 lớp (kèm cột class_id 0..14)
+│       │   ├── external_dataset_summary.csv  # Thống kê 13/15 lớp kiểm thử ngoài miền PlantDoc
+│       │   └── train_rgb_stats.csv           # Mean/Std tính riêng trên tập Train
+│       ├── preprocessing/
+│       │   └── preprocessing_augmentation_summary.csv
+│       ├── classical_baseline/               # Kết quả baseline học máy truyền thống
+│       ├── confusion_matrix/                 # Ma trận nhầm lẫn & phân tích lỗi
+│       ├── model_comparison/                 # Bảng so sánh tổng hợp mô hình
+│       └── robustness/                       # Kết quả Robustness (5 nhóm) & External Testing
 └── src/
     ├── split_dataset.py              # Script làm sạch & chia stratified (đã khóa chuẩn)
     ├── prepare_external_dataset.py   # Script lọc & chuẩn hóa tập ngoài miền PlantDoc
