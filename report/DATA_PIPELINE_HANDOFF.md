@@ -18,15 +18,26 @@ plant-disease-recognition/
 │       ├── val.csv                   # Cột: path, label
 │       └── test.csv                  # Cột: path, label
 ├── results/
-│   ├── figures/                      # Biểu đồ EDA, RGB/HSV/LAB/YCrCb, Blur & Before/After
+│   ├── figures/
+│   │   ├── eda/                      # 8 biểu đồ EDA, RGB/HSV/LAB/YCrCb, Blur & Pipeline
+│   │   ├── preprocessing/            # 5 biểu đồ Before/After tiền xử lý & Augmentation
+│   │   └── robustness/               # Biểu đồ Robustness (5 nhóm) & External Testing
 │   └── metrics/
-│       ├── blur_laplacian_summary.csv        # Thống kê độ sắc nét/mờ (20.624 ảnh)
-│       ├── class_mapping.json                # Ánh xạ class_to_idx & idx_to_class (0..14)
-│       ├── dataset_summary.csv               # Thống kê 15 lớp (kèm cột class_id 0..14)
-│       ├── preprocessing_augmentation_summary.csv
-│       └── train_rgb_stats.csv               # Mean/Std tính riêng trên tập Train
+│       ├── eda/
+│       │   ├── blur_laplacian_summary.csv    # Thống kê độ sắc nét/mờ (20.624 ảnh)
+│       │   ├── class_mapping.json            # Ánh xạ class_to_idx & idx_to_class (0..14)
+│       │   ├── dataset_summary.csv           # Thống kê 15 lớp (kèm cột class_id 0..14)
+│       │   ├── external_dataset_summary.csv  # Thống kê 13/15 lớp kiểm thử ngoài miền PlantDoc
+│       │   └── train_rgb_stats.csv           # Mean/Std tính riêng trên tập Train
+│       ├── preprocessing/
+│       │   └── preprocessing_augmentation_summary.csv
+│       ├── classical_baseline/               # Kết quả baseline học máy truyền thống
+│       ├── confusion_matrix/                 # Ma trận nhầm lẫn & phân tích lỗi
+│       ├── model_comparison/                 # Bảng so sánh tổng hợp mô hình
+│       └── robustness/                       # Kết quả Robustness (5 nhóm) & External Testing
 └── src/
     ├── split_dataset.py              # Script làm sạch & chia stratified (đã khóa chuẩn)
+    ├── prepare_external_dataset.py   # Script lọc & chuẩn hóa tập ngoài miền PlantDoc
     ├── preprocessing.py              # Resize, Normalize, Gaussian, Median, HE, CLAHE
     ├── augmentation.py               # Flip, Rotation, Brightness, Zoom/Crop (chỉ Train)
     └── dataset.py                    # PlantVillageDataset, PlantDataLoader, seed_worker, create_dataloaders
@@ -209,6 +220,32 @@ train_loader = DataLoader(
 )
 val_loader = DataLoader(val_ds, batch_size=32, shuffle=False, num_workers=2, pin_memory=True)
 test_loader = DataLoader(test_ds, batch_size=32, shuffle=False, num_workers=2, pin_memory=True)
+```
+
+### Cách 3: Nạp dữ liệu CHƯA xử lý (Raw) trên cùng `data/splits/` để đối chứng với bản đã xử lý
+
+Thư mục `data/splits/` trên ổ đĩa chứa **ảnh gốc sạch nguyên bản (`256×256`, chưa Resize/Normalize/Augment)** nên **không cần chia lại tập mới**. Để train bản đối chứng "chưa xử lý" trên cùng bộ chia `14.436 / 3.094 / 3.094`, dùng trực tiếp `PlantVillageDataset(..., augmenter=None)` *(lưu ý không gọi `create_dataloaders(..., augmenter=None)` vì hàm đó sẽ tự bật `TrainAugmenter` mặc định)*:
+
+```python
+from torch.utils.data import DataLoader
+from src.dataset import PlantVillageDataset
+
+raw_prep = {
+    "size": (256, 256),          # Giữ nguyên kích thước gốc 256x256
+    "denoise": None,
+    "enhance": None,
+    "normalize": True,
+    "mean": (0.0, 0.0, 0.0),     # Không trừ Mean / không chia Std (chỉ đổi uint8 -> float32 [0, 1])
+    "std": (1.0, 1.0, 1.0),
+}
+
+train_raw = PlantVillageDataset("train", root=".", augmenter=None, preprocess_kwargs=raw_prep)
+val_raw   = PlantVillageDataset("val",   root=".", class_to_idx=train_raw.class_to_idx, preprocess_kwargs=raw_prep)
+test_raw  = PlantVillageDataset("test",  root=".", class_to_idx=train_raw.class_to_idx, preprocess_kwargs=raw_prep)
+
+train_raw_loader = DataLoader(train_raw, batch_size=32, shuffle=True,  num_workers=0)
+val_raw_loader   = DataLoader(val_raw,   batch_size=32, shuffle=False, num_workers=0)
+test_raw_loader  = DataLoader(test_raw,  batch_size=32, shuffle=False, num_workers=0)
 ```
 
 ---

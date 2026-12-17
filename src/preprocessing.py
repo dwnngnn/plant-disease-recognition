@@ -52,7 +52,9 @@ def load_train_rgb_stats(
     """Đọc Mean/Std thang [0, 1] từ results/metrics/train_rgb_stats.csv."""
     if stats_csv is None:
         repo_root = Path(__file__).resolve().parent.parent
-        stats_csv = repo_root / "results" / "metrics" / "train_rgb_stats.csv"
+        stats_csv = repo_root / "results" / "metrics" / "eda" / "train_rgb_stats.csv"
+        if not stats_csv.exists():
+            stats_csv = repo_root / "results" / "metrics" / "train_rgb_stats.csv"
     csv_path = Path(stats_csv)
     if not csv_path.exists():
         return TRAIN_RGB_MEAN, TRAIN_RGB_STD

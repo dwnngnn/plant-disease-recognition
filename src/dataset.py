@@ -82,7 +82,7 @@ def save_class_mapping(
 ) -> Path:
     """Lưu ánh xạ nhãn chuẩn (0..14) ra file JSON để dùng thống nhất khi train/eval/app."""
     if output_path is None:
-        output_path = get_repo_root() / "results" / "metrics" / "class_mapping.json"
+        output_path = get_repo_root() / "results" / "metrics" / "eda" / "class_mapping.json"
     out_file = Path(output_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -204,7 +204,7 @@ class PlantVillageDataset(TorchDataset):  # type: ignore[misc]
             norm_mode=effective_norm_mode,
             mean=custom_mean,
             std=custom_std,
-            stats_csv=self.root / "results" / "metrics" / "train_rgb_stats.csv",
+            stats_csv=self.root / "results" / "metrics" / "eda" / "train_rgb_stats.csv",
         )
         self.norm_mode = effective_norm_mode
         default_prep: dict[str, Any] = {
