@@ -1,6 +1,6 @@
 # Tài liệu Bàn giao Data Processing Pipeline — Plant Disease Recognition
 
-> **Phạm vi bàn giao (Thành viên 1):** Cung cấp dữ liệu sạch đã chia tập (`data/splits/`), module tiền xử lý (`src/preprocessing.py`), augmentation (`src/augmentation.py`), Dataset/DataLoader (`src/dataset.py`) và thống kê chuẩn hóa (`results/metrics/train_rgb_stats.csv`) để các thành viên khác dùng trực tiếp cho huấn luyện mô hình (Classical ML, CNN, ResNet) và đánh giá.
+> **Phạm vi bàn giao (Thành viên 1):** Cung cấp dữ liệu sạch đã chia tập (`data/splits/`), module tiền xử lý (`src/preprocessing.py`), augmentation (`src/augmentation.py`), Dataset/DataLoader (`src/dataset.py`) và thống kê chuẩn hóa (`results/metrics/eda/train_rgb_stats.csv`) để các thành viên khác dùng trực tiếp cho huấn luyện mô hình (Classical ML, CNN, ResNet) và đánh giá.
 
 ---
 
@@ -20,7 +20,7 @@ plant-disease-recognition/
 ├── results/
 │   ├── figures/
 │   │   ├── eda/                      # 8 biểu đồ EDA, RGB/HSV/LAB/YCrCb, Blur & Pipeline
-│   │   ├── preprocessing/            # 5 biểu đồ Before/After tiền xử lý & Augmentation
+│   │   ├── preprocessing/            # 6 biểu đồ Before/After tiền xử lý, Augmentation & processed_v2
 │   │   └── robustness/               # Biểu đồ Robustness (5 nhóm) & External Testing
 │   └── metrics/
 │       ├── eda/
@@ -38,7 +38,8 @@ plant-disease-recognition/
 └── src/
     ├── split_dataset.py              # Script làm sạch & chia stratified (đã khóa chuẩn)
     ├── prepare_external_dataset.py   # Script lọc & chuẩn hóa tập ngoài miền PlantDoc
-    ├── preprocessing.py              # Resize, Normalize, Gaussian, Median, HE, CLAHE
+    ├── prepare_processed_v2.py       # Script xuất data_splits_processed_v2.zip (Bilateral + Unsharp + INTER_AREA)
+    ├── preprocessing.py              # Resize, Normalize, Gaussian/Median, HE/CLAHE, processed_v2, GrabCut/rembg, Tight Crop, BG-Rand
     ├── augmentation.py               # Flip, Rotation, Brightness, Zoom/Crop (chỉ Train)
     └── dataset.py                    # PlantVillageDataset, PlantDataLoader, seed_worker, create_dataloaders
 ```
@@ -52,7 +53,7 @@ plant-disease-recognition/
 
 ## 2. Danh sách 15 Classes & Class Mapping cố định
 
-Ánh xạ nhãn (`class_to_idx`) được tạo tất định theo thứ tự bảng chữ cái (`sorted`) từ `data/splits/train.csv` trong `build_class_mapping()`, và đã được xuất sẵn tại `results/metrics/class_mapping.json` (cùng cột `class_id` trong `results/metrics/dataset_summary.csv`):
+Ánh xạ nhãn (`class_to_idx`) được tạo tất định theo thứ tự bảng chữ cái (`sorted`) từ `data/splits/train.csv` trong `build_class_mapping()`, và đã được xuất sẵn tại `results/metrics/eda/class_mapping.json` (cùng cột `class_id` trong `results/metrics/eda/dataset_summary.csv`):
 
 | Index (`int64`) | Tên lớp (`label`) | Train | Val | Test | Tổng | Tỷ lệ (%) |
 |---:|---|---:|---:|---:|---:|---:|
@@ -99,7 +100,7 @@ plant-disease-recognition/
 
 ## 5. Mean / Std dùng để Normalize
 
-Thống kê tính **chỉ trên tập Train** (`14.436` ảnh) trong `results/metrics/train_rgb_stats.csv`:
+Thống kê tính **chỉ trên tập Train** (`14.436` ảnh) trong `results/metrics/eda/train_rgb_stats.csv`:
 
 | Kênh màu | Mean `[0–255]` | Std `[0–255]` | Mean `[0–1]` | Std `[0–1]` |
 |---|---:|---:|---:|---:|
@@ -108,11 +109,14 @@ Thống kê tính **chỉ trên tập Train** (`14.436` ảnh) trong `results/me
 | **Blue (B)** | `104.86` | `52.88` | `0.4112` | `0.2074` |
 
 ```python
-TRAIN_RGB_MEAN = (0.4591, 0.4753, 0.4112)
-TRAIN_RGB_STD  = (0.1931, 0.1706, 0.2074)
+TRAIN_RGB_MEAN    = (0.4591, 0.4753, 0.4112)
+TRAIN_RGB_STD     = (0.1931, 0.1706, 0.2074)
 
-IMAGENET_MEAN  = (0.485, 0.456, 0.406)   # Dùng cho Transfer Learning (ResNet18 / MobileNet)
-IMAGENET_STD   = (0.229, 0.224, 0.225)
+PROCESSED_V2_MEAN = (0.4591, 0.4753, 0.4114) # Dùng với data_splits_processed_v2.zip (norm_mode="processed_v2")
+PROCESSED_V2_STD  = (0.1894, 0.1664, 0.2036)
+
+IMAGENET_MEAN     = (0.485, 0.456, 0.406)    # Dùng cho Transfer Learning (ResNet18 / MobileNet)
+IMAGENET_STD      = (0.229, 0.224, 0.225)
 ```
 
 > - Mặc định **`norm_mode="train"`** dùng `TRAIN_RGB_MEAN / TRAIN_RGB_STD` (phù hợp **Custom CNN** train từ đầu).
@@ -134,7 +138,28 @@ Thứ tự cố định trong `preprocess_image()`:
    - `"he"`: `apply_histogram_equalization(color_space="ycrcb")` (cân bằng kênh sáng `Y` giữ nguyên sắc độ).
    - `"clahe"`: `apply_clahe(clip_limit=2.0, tile_grid_size=(8, 8), color_space="lab")`.
 4. **Resize:** `resize_image(size=(224, 224), interpolation="bilinear")` (hỗ trợ `nearest`, `bilinear`, `bicubic`, `area`, `lanczos`; tự bỏ qua nếu ảnh đã đúng kích thước mục tiêu).
-5. **Normalize:** `normalize_image(norm_mode="train" | "imagenet")` → `(x / 255.0 - mean) / std` dạng `float32`.
+5. **Normalize:** `normalize_image(norm_mode="train" | "imagenet" | "processed_v2")` → `(x / 255.0 - mean) / std` dạng `float32`.
+
+### Pipeline tối ưu `processed_v2` (`src/preprocessing.py` & `src/prepare_processed_v2.py`)
+
+- **Xử lý ảnh đầu vào (`preprocess_image_v2`):** `RGB uint8` → `apply_bilateral_filter(d=5, sigma_color=15.0, sigma_space=15.0)` → `apply_unsharp_mask(sigma=1.0, amount=0.35)` → `resize_image(size=(224, 224), interpolation="area")` → JPEG (`quality=98, subsampling=0`).
+- **Tạo transform cho notebook dùng `ImageFolder` (`build_torchvision_transforms`):**
+  ```python
+  from src.preprocessing import build_torchvision_transforms
+
+  train_tf, eval_tf, norm_mean, norm_std = build_torchvision_transforms(
+      image_size=(224, 224),
+      norm_mode="processed_v2",   # hoặc "train" / "imagenet"
+      use_augmentation=True,      # RandomResizedCrop, H/V Flip, Rotation(20), ColorJitter(hue=0.02), RandomErasing(0.2)
+  )
+  ```
+
+### Mở rộng tùy chọn chống Domain Shift (`src/preprocessing.py`)
+
+Mặc định `preprocess_image_v2(..., remove_bg=False)` giữ nguyên hành vi cũ. Khi cần xử lý ảnh ngoài đồng ruộng (PlantDoc) hoặc huấn luyện chống lệ thuộc nền, bật thêm các hàm tùy chọn (tất cả `rembg` và `torchvision` đều dùng **lazy import**):
+- **Tách nền & ROI Tight Crop (phía suy luận):** `crop_to_mask_square(rgb, mask, pad_ratio=0.08)`, `remove_background_grabcut(..., tight_crop=True, work_max_side=256, iters=4)`, `remove_background_rembg(..., model_name="u2net" | "u2netp", tight_crop=True)`.
+- **Background Randomization (chỉ tập Train):** `RandomBackgroundTransform(bg_image_paths, p=0.7, feather_kernel=5)` & `build_bg_rand_dataset_and_transforms()` (đọc mask offline từ `train_masks/`, ghép nền texture DTD làm mờ hậu cảnh + nền gradient/bóng tự nhiên; tuyệt đối không dùng PlantDoc làm ảnh nền).
+- Báo cáo đối chứng & phân tích lỗi chi tiết: xem `report/PREPROCESSING_V2_AND_PLANTDOC_EVALUATION.md`.
 
 ---
 
@@ -293,7 +318,7 @@ pip install torch torchvision
 2. **Chọn đúng `norm_mode` theo loại mô hình:**
    - **Custom CNN (train từ đầu):** dùng mặc định `norm_mode="train"` (`TRAIN_RGB_MEAN/STD`).
    - **ResNet18 Transfer Learning (pretrained ImageNet):** truyền `norm_mode="imagenet"` vào `create_dataloaders` hoặc `PlantVillageDataset`.
-   - **App / Inference / Grad-CAM (TV3):** nạp ánh xạ nhãn chuẩn từ `results/metrics/class_mapping.json` (hoặc `datasets["train"].idx_to_class`).
+   - **App / Inference / Grad-CAM (TV3):** nạp ánh xạ nhãn chuẩn từ `results/metrics/eda/class_mapping.json` (hoặc `datasets["train"].idx_to_class`).
 3. **Lưu ý xử lý mất cân bằng lớp (`21.11x`):** Lớp `Potato___healthy` chỉ có `106` ảnh train so với `2.245` ảnh của `Tomato__Tomato_YellowLeaf__Curl_Virus`. Nên dùng `datasets["train"].get_class_weights()` cho loss và đánh giá bằng **Macro-F1** bên cạnh Accuracy.
 4. **Kiểm tra môi trường PyTorch trên máy huấn luyện:** Trên máy Windows chuẩn bị dữ liệu hiện tại, chính sách *Windows Application Control* chặn nạp DLL `torch_python.dll` (`WinError 4551`), nên `PlantDataLoader` đã được xác minh chạy tốt với cả `num_workers=0` và `num_workers=2` (NumPy multiprocessing), còn luồng tích hợp thực tế với `torch.utils.data.DataLoader` cần được chạy kiểm chứng 1 batch ngay khi đưa sang máy train / Colab có PyTorch hoạt động bình thường.
 5. **Không dùng tập `Test` để chọn siêu tham số:** Chỉ dùng `Val` trong quá trình tuning; chỉ chạy `Test` 1 lần sau khi chốt mô hình.

@@ -10,3 +10,11 @@ Rotation,src/augmentation.py,"max_angle=±15°, border=reflect",Chỉ Train
 Brightness,src/augmentation.py,"range=(0.85, 1.15)",Chỉ Train
 Zoom / Crop,src/augmentation.py,"scale=(0.80, 1.00)",Chỉ Train
 Dataset & DataLoader,src/dataset.py,"batch_size=32, convert RGB, 15 lớp, seed=42",Train / Val / Test
+Bilateral Filter (processed_v2),src/preprocessing.py,"d=5, sigma_color=15.0, sigma_space=15.0",Train / Val / Test (processed_v2)
+Unsharp Mask (processed_v2),src/preprocessing.py,"sigma=1.0, amount=0.35 + Resize 224x224 (INTER_AREA, JPEG Q98)",Train / Val / Test (processed_v2)
+Normalize (processed_v2),src/preprocessing.py,"Mean=(0.4591, 0.4753, 0.4114), Std=(0.1894, 0.1664, 0.2036)",Train / Val / Test (processed_v2)
+Augmentation giữ màu lá (processed_v2),src/preprocessing.py,"RandomResizedCrop(0.8-1.0), H/V Flip, Rot(20), ColorJitter(0.15,hue=0.02), RandomErasing(0.2)",Chỉ Train (build_torchvision_transforms)
+GrabCut Background Removal,src/preprocessing.py,"GC_INIT_WITH_RECT, margin=0.08, iters=4, work_max_side=256, bg=RGB(117,121,105)",Tùy chọn Test ngoài miền (PlantDoc)
+ROI Tight Crop (Square),src/preprocessing.py,"crop_to_mask_square(pad_ratio=0.08, bg=RGB(117,121,105))",Tùy chọn sau tách nền
+Deep Segmentation (rembg),src/preprocessing.py,Lazy import; u2net (Test PlantDoc) / u2netp (Mask Train offline),Tùy chọn Test / Mask Train
+Background Randomization (DTD + Procedural),src/preprocessing.py,"p=0.7 (50% DTD blur DOF + 20% gradient/shadow), feather=5x5, mask offline",Chỉ Train (MaskedImageFolder)
