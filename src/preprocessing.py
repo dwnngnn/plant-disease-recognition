@@ -32,13 +32,17 @@ IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
 PROCESSED_V2_MEAN: tuple[float, float, float] = (0.4591, 0.4753, 0.4114)
 PROCESSED_V2_STD: tuple[float, float, float] = (0.1894, 0.1664, 0.2036)
 
+# Mean/Std thực tế của tập Train trộn đa miền mixed_v2 (15.530 ảnh = 14.436 PV + 1.094 PlantDoc)
+MIXED_V2_MEAN: tuple[float, float, float] = (0.4569, 0.4779, 0.4055)
+MIXED_V2_STD: tuple[float, float, float] = (0.1937, 0.1725, 0.2078)
+
 # Màu nền xám trung tính xấp xỉ nền phòng thí nghiệm PlantVillage (Mean RGB tập Train)
 PLANTVILLAGE_BG_RGB: tuple[int, int, int] = (117, 121, 105)
 
 # Cache session rembg theo tên model để không nạp lại nhiều lần
 _REMBG_SESSIONS: dict[str, object] = {}
 
-VALID_NORM_MODES = ("train", "imagenet", "processed_v2")
+VALID_NORM_MODES = ("train", "imagenet", "processed_v2", "mixed_v2")
 
 INTERPOLATION_MAP: dict[str, int] = {
     "nearest": cv2.INTER_NEAREST,
@@ -84,7 +88,7 @@ def resolve_norm_stats(
     std: Sequence[float] | None = None,
     stats_csv: Path | str | None = None,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    """Trả về cặp (mean, std) theo norm_mode ('train', 'imagenet' hoặc 'processed_v2') hoặc tham số truyền trực tiếp."""
+    """Trả về cặp (mean, std) theo norm_mode ('train', 'imagenet', 'processed_v2' hoặc 'mixed_v2') hoặc tham số truyền trực tiếp."""
     if mean is not None and std is not None:
         if len(mean) != 3 or len(std) != 3:
             raise ValueError("mean và std phải có đúng 3 phần tử cho R, G, B.")
@@ -99,6 +103,8 @@ def resolve_norm_stats(
         return IMAGENET_MEAN, IMAGENET_STD
     if mode_key == "processed_v2":
         return PROCESSED_V2_MEAN, PROCESSED_V2_STD
+    if mode_key == "mixed_v2":
+        return MIXED_V2_MEAN, MIXED_V2_STD
     raise ValueError(f"norm_mode '{norm_mode}' không hợp lệ. Chọn một trong: {VALID_NORM_MODES}")
 
 
@@ -821,3 +827,30 @@ def build_torchvision_transforms(
         transforms.Normalize(mean=mean_list, std=std_list),
     ])
     return train_transform, eval_transform, mean_list, std_list
+
+
+def build_mixed_domain_sampler(
+    dataset,
+    plantdoc_weight: float = 4.0,
+    plantdoc_prefix: str = "plantdoc__",
+):
+    """Tạo WeightedRandomSampler cân bằng miền cho dataset trộn PlantVillage + PlantDoc.
+
+    Dùng lazy-import PyTorch để không lỗi DLL trên môi trường chỉ chạy xử lý ảnh.
+    Các mẫu có tên file bắt đầu bằng plantdoc_prefix sẽ nhận trọng số plantdoc_weight (mặc định 4.0).
+    """
+    if plantdoc_weight <= 0:
+        raise ValueError(f"plantdoc_weight phải > 0, nhận được {plantdoc_weight}")
+
+    import torch
+    from torch.utils.data import WeightedRandomSampler
+
+    weights = [
+        float(plantdoc_weight) if Path(path).name.startswith(plantdoc_prefix) else 1.0
+        for path, _ in dataset.samples
+    ]
+    return WeightedRandomSampler(
+        weights=torch.as_tensor(weights, dtype=torch.double),
+        num_samples=len(weights),
+        replacement=True,
+    )
