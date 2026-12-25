@@ -20,7 +20,7 @@ plant-disease-recognition/
 ├── results/
 │   ├── figures/
 │   │   ├── eda/                      # 8 biểu đồ EDA, RGB/HSV/LAB/YCrCb, Blur & Pipeline
-│   │   ├── preprocessing/            # 6 biểu đồ Before/After tiền xử lý, Augmentation & processed_v2
+│   │   ├── preprocessing/            # Biểu đồ Before/After tiền xử lý, Augmentation, processed_v2 & plantwild_samples_grid.png
 │   │   └── robustness/               # Biểu đồ Robustness (5 nhóm) & External Testing
 │   └── metrics/
 │       ├── eda/
@@ -39,7 +39,9 @@ plant-disease-recognition/
     ├── split_dataset.py              # Script làm sạch & chia stratified (đã khóa chuẩn)
     ├── prepare_external_dataset.py   # Script lọc & chuẩn hóa tập ngoài miền PlantDoc
     ├── prepare_processed_v2.py       # Script xuất data_splits_processed_v2.zip (Bilateral + Unsharp + INTER_AREA)
-    ├── preprocessing.py              # Resize, Normalize, Gaussian/Median, HE/CLAHE, processed_v2, GrabCut/rembg, Tight Crop, BG-Rand
+    ├── prepare_mixed_v2.py           # Script xuất data_splits_mixed_v2.zip (PV + PlantDoc, chuẩn processed_v2)
+    ├── prepare_mixed_v3.py           # Script xuất data_splits_mixed_v3.zip (PV + PlantDoc + PlantWild sạch 3 lớp)
+    ├── preprocessing.py              # Resize, Normalize, Gaussian/Median, HE/CLAHE, processed_v2, mixed_v2/v3 sampler, GrabCut/rembg, BG-Rand
     ├── augmentation.py               # Flip, Rotation, Brightness, Zoom/Crop (chỉ Train)
     └── dataset.py                    # PlantVillageDataset, PlantDataLoader, seed_worker, create_dataloaders
 ```
@@ -115,7 +117,13 @@ TRAIN_RGB_STD     = (0.1931, 0.1706, 0.2074)
 PROCESSED_V2_MEAN = (0.4591, 0.4753, 0.4114) # Dùng với data_splits_processed_v2.zip (norm_mode="processed_v2")
 PROCESSED_V2_STD  = (0.1894, 0.1664, 0.2036)
 
-IMAGENET_MEAN     = (0.485, 0.456, 0.406)    # Dùng cho Transfer Learning (ResNet18 / MobileNet)
+MIXED_V2_MEAN     = (0.4569, 0.4779, 0.4055) # Dùng với data_splits_mixed_v2.zip (norm_mode="mixed_v2")
+MIXED_V2_STD      = (0.1937, 0.1725, 0.2078)
+
+MIXED_V3_MEAN     = (0.4554, 0.4807, 0.3972) # Dùng với data_splits_mixed_v3.zip (norm_mode="mixed_v3")
+MIXED_V3_STD      = (0.1984, 0.1793, 0.2115)
+
+IMAGENET_MEAN     = (0.485, 0.456, 0.406)    # Dùng cho Transfer Learning (VGG16-BN / ResNet / ConvNeXt / EfficientNet)
 IMAGENET_STD      = (0.229, 0.224, 0.225)
 ```
 
@@ -138,7 +146,7 @@ Thứ tự cố định trong `preprocess_image()`:
    - `"he"`: `apply_histogram_equalization(color_space="ycrcb")` (cân bằng kênh sáng `Y` giữ nguyên sắc độ).
    - `"clahe"`: `apply_clahe(clip_limit=2.0, tile_grid_size=(8, 8), color_space="lab")`.
 4. **Resize:** `resize_image(size=(224, 224), interpolation="bilinear")` (hỗ trợ `nearest`, `bilinear`, `bicubic`, `area`, `lanczos`; tự bỏ qua nếu ảnh đã đúng kích thước mục tiêu).
-5. **Normalize:** `normalize_image(norm_mode="train" | "imagenet" | "processed_v2")` → `(x / 255.0 - mean) / std` dạng `float32`.
+5. **Normalize:** `normalize_image(norm_mode="train" | "imagenet" | "processed_v2" | "mixed_v2" | "mixed_v3")` → `(x / 255.0 - mean) / std` dạng `float32`.
 
 ### Pipeline tối ưu `processed_v2` (`src/preprocessing.py` & `src/prepare_processed_v2.py`)
 
@@ -153,6 +161,37 @@ Thứ tự cố định trong `preprocess_image()`:
       use_augmentation=True,      # RandomResizedCrop, H/V Flip, Rotation(20), ColorJitter(hue=0.02), RandomErasing(0.2)
   )
   ```
+
+### Bộ dữ liệu trộn đa miền chính thức: `data_splits_mixed_v3.zip` (và `mixed_v2`)
+
+- **File chính thức (`data_splits_mixed_v3.zip` — `964.41 MB`, `24.322` ảnh `.jpg` `224×224` RGB, đúng `15` lớp chuẩn, `0` CSV, `0` trùng MD5 chéo):**
+  - `train/` (`17.249` ảnh: `14.436` PV + `1.094` PlantDoc + `1.719` PlantWild)
+  - `val/` (`3.517` ảnh: `3.094` PV + `193` PlantDoc + `230` PlantWild)
+  - `test_plantvillage/` (`3.094` ảnh, 15 lớp — giữ nguyên 100%)
+  - `test_plantdoc/` (`118` ảnh, 12 lớp — giữ nguyên 100%)
+  - `test_plantwild/` (`344` ảnh, 13 lớp gồm cả `Potato___healthy`)
+- **Cách dùng trong notebook train (gọi trực tiếp từ `src/preprocessing.py`):**
+  ```python
+  from torch.utils.data import DataLoader
+  from torchvision.datasets import ImageFolder
+  from src.preprocessing import build_torchvision_transforms, build_mixed_domain_sampler
+
+  # 1) Pretrained (VGG16-BN / ConvNeXt / EfficientNet): norm_mode="imagenet"
+  #    Train từ đầu: norm_mode="mixed_v3" (hoặc "mixed_v2" nếu chạy bộ mixed_v2)
+  train_tf, eval_tf, norm_mean, norm_std = build_torchvision_transforms(
+      image_size=(224, 224),
+      norm_mode="imagenet",
+      use_augmentation=True,
+  )
+
+  train_ds = ImageFolder(train_dir, transform=train_tf)
+  # Tự nhận diện cả tiền tố "plantdoc__" và "plantwild__" với mặc định outdoor_weight=2.5 (~32.8% đồng ruộng / batch)
+  # (Nếu chạy mixed_v2 thì truyền outdoor_weight=4.0 hoặc plantdoc_weight=4.0)
+  train_sampler = build_mixed_domain_sampler(train_ds, outdoor_weight=2.5)
+  train_loader = DataLoader(train_ds, batch_size=64, sampler=train_sampler, shuffle=False, num_workers=2)
+  ```
+- **Lưu ý chọn Best Checkpoint:** Nên tách `val/` theo tiền tố `("plantdoc__", "plantwild__")` và lưu theo `0.5 * Val_PV_MacroF1 + 0.5 * Val_Outdoor_MacroF1` để tránh 88% ảnh PV lấn át ảnh thực địa.
+- **Báo cáo đối chứng 1-1 (`Mixed v2` vs `Mixed v3` + `Test Outdoor 462`):** xem `report/MIXED_V3_EVALUATION.md`.
 
 ### Mở rộng tùy chọn chống Domain Shift (`src/preprocessing.py`)
 

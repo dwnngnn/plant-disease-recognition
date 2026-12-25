@@ -36,13 +36,21 @@ PROCESSED_V2_STD: tuple[float, float, float] = (0.1894, 0.1664, 0.2036)
 MIXED_V2_MEAN: tuple[float, float, float] = (0.4569, 0.4779, 0.4055)
 MIXED_V2_STD: tuple[float, float, float] = (0.1937, 0.1725, 0.2078)
 
+# Mean/Std thực tế của tập Train trộn đa miền mixed_v3 (17.249 ảnh = 14.436 PV + 1.094 PlantDoc + 1.719 PlantWild)
+MIXED_V3_MEAN: tuple[float, float, float] = (0.4554, 0.4807, 0.3972)
+MIXED_V3_STD: tuple[float, float, float] = (0.1984, 0.1793, 0.2115)
+
+# Tiền tố mặc định và trọng số sampler khuyến nghị cho ảnh thực địa ngoài đồng ruộng (PlantDoc & PlantWild)
+OUTDOOR_PREFIXES: tuple[str, ...] = ("plantdoc__", "plantwild__")
+DEFAULT_MIXED_V3_OUTDOOR_WEIGHT: float = 2.5
+
 # Màu nền xám trung tính xấp xỉ nền phòng thí nghiệm PlantVillage (Mean RGB tập Train)
 PLANTVILLAGE_BG_RGB: tuple[int, int, int] = (117, 121, 105)
 
 # Cache session rembg theo tên model để không nạp lại nhiều lần
 _REMBG_SESSIONS: dict[str, object] = {}
 
-VALID_NORM_MODES = ("train", "imagenet", "processed_v2", "mixed_v2")
+VALID_NORM_MODES = ("train", "imagenet", "processed_v2", "mixed_v2", "mixed_v3")
 
 INTERPOLATION_MAP: dict[str, int] = {
     "nearest": cv2.INTER_NEAREST,
@@ -88,7 +96,7 @@ def resolve_norm_stats(
     std: Sequence[float] | None = None,
     stats_csv: Path | str | None = None,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    """Trả về cặp (mean, std) theo norm_mode ('train', 'imagenet', 'processed_v2' hoặc 'mixed_v2') hoặc tham số truyền trực tiếp."""
+    """Trả về cặp (mean, std) theo norm_mode ('train', 'imagenet', 'processed_v2', 'mixed_v2' hoặc 'mixed_v3') hoặc tham số truyền trực tiếp."""
     if mean is not None and std is not None:
         if len(mean) != 3 or len(std) != 3:
             raise ValueError("mean và std phải có đúng 3 phần tử cho R, G, B.")
@@ -105,6 +113,8 @@ def resolve_norm_stats(
         return PROCESSED_V2_MEAN, PROCESSED_V2_STD
     if mode_key == "mixed_v2":
         return MIXED_V2_MEAN, MIXED_V2_STD
+    if mode_key == "mixed_v3":
+        return MIXED_V3_MEAN, MIXED_V3_STD
     raise ValueError(f"norm_mode '{norm_mode}' không hợp lệ. Chọn một trong: {VALID_NORM_MODES}")
 
 
@@ -831,22 +841,33 @@ def build_torchvision_transforms(
 
 def build_mixed_domain_sampler(
     dataset,
-    plantdoc_weight: float = 4.0,
-    plantdoc_prefix: str = "plantdoc__",
+    outdoor_weight: float = DEFAULT_MIXED_V3_OUTDOOR_WEIGHT,
+    outdoor_prefixes: Sequence[str] | str = OUTDOOR_PREFIXES,
+    plantdoc_weight: float | None = None,
+    plantdoc_prefix: str | None = None,
 ):
-    """Tạo WeightedRandomSampler cân bằng miền cho dataset trộn PlantVillage + PlantDoc.
+    """Tạo WeightedRandomSampler cân bằng miền cho dataset trộn PlantVillage + PlantDoc (+ PlantWild).
 
     Dùng lazy-import PyTorch để không lỗi DLL trên môi trường chỉ chạy xử lý ảnh.
-    Các mẫu có tên file bắt đầu bằng plantdoc_prefix sẽ nhận trọng số plantdoc_weight (mặc định 4.0).
+    - Mặc định outdoor_weight=2.5 (khuyến nghị cho mixed_v3: ~32.8% đồng ruộng / ~67.2% PV mỗi batch).
+    - Tương thích ngược 100% với code cũ truyền keyword plantdoc_weight / plantdoc_prefix.
     """
-    if plantdoc_weight <= 0:
-        raise ValueError(f"plantdoc_weight phải > 0, nhận được {plantdoc_weight}")
+    weight = float(plantdoc_weight) if plantdoc_weight is not None else float(outdoor_weight)
+    if weight <= 0:
+        raise ValueError(f"Trọng số sampler phải > 0, nhận được {weight}")
+
+    if plantdoc_prefix is not None:
+        prefixes = (plantdoc_prefix,) if isinstance(plantdoc_prefix, str) else tuple(plantdoc_prefix)
+    elif isinstance(outdoor_prefixes, str):
+        prefixes = (outdoor_prefixes,)
+    else:
+        prefixes = tuple(outdoor_prefixes)
 
     import torch
     from torch.utils.data import WeightedRandomSampler
 
     weights = [
-        float(plantdoc_weight) if Path(path).name.startswith(plantdoc_prefix) else 1.0
+        weight if Path(path).name.startswith(prefixes) else 1.0
         for path, _ in dataset.samples
     ]
     return WeightedRandomSampler(
