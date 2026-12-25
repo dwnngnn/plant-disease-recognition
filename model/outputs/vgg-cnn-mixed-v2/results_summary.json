@@ -1,0 +1,62 @@
+{
+  "model_name": "VGG-CNN-Mixed-v2",
+  "dataset": "data_splits_mixed_v2.zip",
+  "use_tta": false,
+  "num_classes": 15,
+  "total_params": 26087695,
+  "model_size_mb": 99.53,
+  "best_val_accuracy": 0.9307195865190946,
+  "test_plantvillage": {
+    "num_samples": 3094,
+    "accuracy": 0.9544279250161604,
+    "macro_precision": 0.9532740085438682,
+    "macro_recall": 0.9475396489957294,
+    "macro_f1": 0.9495200765160057,
+    "weighted_f1": 0.9541057685409003
+  },
+  "test_plantdoc": {
+    "num_samples": 118,
+    "accuracy": 0.3220338983050847,
+    "macro_precision": 0.33862039376745257,
+    "macro_recall": 0.28961640211640216,
+    "macro_f1": 0.30172950199247534,
+    "weighted_f1": 0.3322597624877321
+  },
+  "latency_ms": 1.211,
+  "fps": 825.75,
+  "epochs_ran": 30,
+  "class_names": [
+    "Pepper__bell___Bacterial_spot",
+    "Pepper__bell___healthy",
+    "Potato___Early_blight",
+    "Potato___Late_blight",
+    "Potato___healthy",
+    "Tomato_Bacterial_spot",
+    "Tomato_Early_blight",
+    "Tomato_Late_blight",
+    "Tomato_Leaf_Mold",
+    "Tomato_Septoria_leaf_spot",
+    "Tomato_Spider_mites_Two_spotted_spider_mite",
+    "Tomato__Target_Spot",
+    "Tomato__Tomato_YellowLeaf__Curl_Virus",
+    "Tomato__Tomato_mosaic_virus",
+    "Tomato_healthy"
+  ],
+  "class_to_idx": {
+    "Pepper__bell___Bacterial_spot": 0,
+    "Pepper__bell___healthy": 1,
+    "Potato___Early_blight": 2,
+    "Potato___Late_blight": 3,
+    "Potato___healthy": 4,
+    "Tomato_Bacterial_spot": 5,
+    "Tomato_Early_blight": 6,
+    "Tomato_Late_blight": 7,
+    "Tomato_Leaf_Mold": 8,
+    "Tomato_Septoria_leaf_spot": 9,
+    "Tomato_Spider_mites_Two_spotted_spider_mite": 10,
+    "Tomato__Target_Spot": 11,
+    "Tomato__Tomato_YellowLeaf__Curl_Virus": 12,
+    "Tomato__Tomato_mosaic_virus": 13,
+    "Tomato_healthy": 14
+  }
+}

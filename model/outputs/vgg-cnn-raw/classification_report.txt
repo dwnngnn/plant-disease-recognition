@@ -1,0 +1,21 @@
+                                             precision    recall  f1-score   support
+
+              Pepper__bell___Bacterial_spot     0.9866    0.9800    0.9833       150
+                     Pepper__bell___healthy     0.9866    1.0000    0.9933       221
+                      Potato___Early_blight     1.0000    0.9667    0.9831       150
+                       Potato___Late_blight     0.9216    0.9400    0.9307       150
+                           Potato___healthy     0.8846    1.0000    0.9388        23
+                      Tomato_Bacterial_spot     0.9843    0.9843    0.9843       319
+                        Tomato_Early_blight     0.9612    0.8267    0.8889       150
+                         Tomato_Late_blight     0.9599    0.9228    0.9410       285
+                           Tomato_Leaf_Mold     0.9527    0.9860    0.9691       143
+                  Tomato_Septoria_leaf_spot     0.9700    0.9774    0.9737       265
+Tomato_Spider_mites_Two_spotted_spider_mite     0.9691    0.9960    0.9824       252
+                        Tomato__Target_Spot     0.9401    0.9668    0.9533       211
+      Tomato__Tomato_YellowLeaf__Curl_Virus     0.9816    0.9979    0.9897       481
+                Tomato__Tomato_mosaic_virus     1.0000    1.0000    1.0000        56
+                             Tomato_healthy     0.9916    0.9958    0.9937       238
+
+                                   accuracy                         0.9716      3094
+                                  macro avg     0.9660    0.9694    0.9670      3094
+                               weighted avg     0.9717    0.9716    0.9712      3094
