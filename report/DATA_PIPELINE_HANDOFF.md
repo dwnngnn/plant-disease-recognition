@@ -41,7 +41,7 @@ plant-disease-recognition/
     ├── prepare_processed_v2.py       # Script xuất data_splits_processed_v2.zip (Bilateral + Unsharp + INTER_AREA)
     ├── prepare_mixed_v2.py           # Script xuất data_splits_mixed_v2.zip (PV + PlantDoc, chuẩn processed_v2)
     ├── prepare_mixed_v3.py           # Script xuất data_splits_mixed_v3.zip (PV + PlantDoc + PlantWild sạch 3 lớp)
-    ├── preprocessing.py              # Resize, Normalize, Gaussian/Median, HE/CLAHE, processed_v2, mixed_v2/v3 sampler, GrabCut/rembg, BG-Rand
+    ├── preprocessing.py              # Resize, Normalize, Gaussian/Median, HE/CLAHE, processed_v2, torchvision transforms & mixed domain sampler
     ├── augmentation.py               # Flip, Rotation, Brightness, Zoom/Crop (chỉ Train)
     └── dataset.py                    # PlantVillageDataset, PlantDataLoader, seed_worker, create_dataloaders
 ```
@@ -193,12 +193,7 @@ Thứ tự cố định trong `preprocess_image()`:
 - **Lưu ý chọn Best Checkpoint:** Nên tách `val/` theo tiền tố `("plantdoc__", "plantwild__")` và lưu theo `0.5 * Val_PV_MacroF1 + 0.5 * Val_Outdoor_MacroF1` để tránh 88% ảnh PV lấn át ảnh thực địa.
 - **Báo cáo đối chứng 1-1 (`Mixed v2` vs `Mixed v3` + `Test Outdoor 462`):** xem `report/MIXED_V3_EVALUATION.md`.
 
-### Mở rộng tùy chọn chống Domain Shift (`src/preprocessing.py`)
-
-Mặc định `preprocess_image_v2(..., remove_bg=False)` giữ nguyên hành vi cũ. Khi cần xử lý ảnh ngoài đồng ruộng (PlantDoc) hoặc huấn luyện chống lệ thuộc nền, bật thêm các hàm tùy chọn (tất cả `rembg` và `torchvision` đều dùng **lazy import**):
-- **Tách nền & ROI Tight Crop (phía suy luận):** `crop_to_mask_square(rgb, mask, pad_ratio=0.08)`, `remove_background_grabcut(..., tight_crop=True, work_max_side=256, iters=4)`, `remove_background_rembg(..., model_name="u2net" | "u2netp", tight_crop=True)`.
-- **Background Randomization (chỉ tập Train):** `RandomBackgroundTransform(bg_image_paths, p=0.7, feather_kernel=5)` & `build_bg_rand_dataset_and_transforms()` (đọc mask offline từ `train_masks/`, ghép nền texture DTD làm mờ hậu cảnh + nền gradient/bóng tự nhiên; tuyệt đối không dùng PlantDoc làm ảnh nền).
-- Báo cáo đối chứng & phân tích lỗi chi tiết: xem `report/PREPROCESSING_V2_AND_PLANTDOC_EVALUATION.md`.
+*(Thử nghiệm tách nền `GrabCut`/`rembg` và `BG-Rand` đã được lược bỏ khỏi `src/preprocessing.py` do dễ cắt nhầm vết bệnh vàng/nâu hoại tử; số liệu đối chứng lưu tại `report/PREPROCESSING_V2_AND_PLANTDOC_EVALUATION.md`, còn giải pháp chính thức là trộn đa miền `data_splits_mixed_v3.zip` — xem `report/MIXED_V3_EVALUATION.md`.)*
 
 ---
 
