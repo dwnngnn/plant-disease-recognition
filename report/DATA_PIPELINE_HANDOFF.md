@@ -164,12 +164,11 @@ Thứ tự cố định trong `preprocess_image()`:
 
 ### Bộ dữ liệu trộn đa miền chính thức: `data_splits_mixed_v3.zip` (và `mixed_v2`)
 
-- **File chính thức (`data_splits_mixed_v3.zip` — `964.41 MB`, `24.322` ảnh `.jpg` `224×224` RGB, đúng `15` lớp chuẩn, `0` CSV, `0` trùng MD5 chéo):**
+- **File chính thức (`data_splits_mixed_v3.zip` — `964.41 MB`, `24.322` ảnh `.jpg` `224×224` RGB, đúng `15` lớp chuẩn, `0` CSV, `0` trùng MD5 chéo, `4` thư mục khớp `mixed_v2`):**
   - `train/` (`17.249` ảnh: `14.436` PV + `1.094` PlantDoc + `1.719` PlantWild)
   - `val/` (`3.517` ảnh: `3.094` PV + `193` PlantDoc + `230` PlantWild)
   - `test_plantvillage/` (`3.094` ảnh, 15 lớp — giữ nguyên 100%)
-  - `test_plantdoc/` (`118` ảnh, 12 lớp — giữ nguyên 100%)
-  - `test_plantwild/` (`344` ảnh, 13 lớp gồm cả `Potato___healthy`)
+  - `test_outdoor/` (`462` ảnh, 13 lớp = `118` `plantdoc__` + `344` `plantwild__`, vẫn tách riêng được bằng tiền tố tên file)
 - **Cách dùng trong notebook train (gọi trực tiếp từ `src/preprocessing.py`):**
   ```python
   from torch.utils.data import DataLoader

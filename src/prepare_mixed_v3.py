@@ -4,9 +4,9 @@ Quy trình chính:
 0. Lọc chất lượng PlantWild: min_side >= 140, tỷ lệ nền trắng (RGB>=245) < 35%.
 1. Anti-leakage vs Val/Test cũ (MD5 + pHash 64-bit kèm lật ngang, <= 8) -> luôn xóa bên PlantWild.
 2. Lọc trùng Train cũ (MD5 + pHash <= 5) + Union-Find nội bộ PlantWild (xóa cả 2 phía nếu khác nhãn).
-3. Chia Stratified PlantWild sạch 75% train / 10% val / 15% test_plantwild (seed=42, đủ 13 lớp).
+3. Chia Stratified PlantWild sạch 75% train / 10% val / 15% test_outdoor (đủ 13 lớp, seed=42).
 4. Tùy chọn xuất lưới ảnh mẫu plantwild_samples_grid.png (13 lớp x 3 ảnh).
-5. Copy nguyên byte từ data_splits_mixed_v2.zip + xử lý preprocess_image_v2 cho PlantWild (JPEG q=98).
+5. Copy nguyên byte từ data_splits_mixed_v2.zip (đổi test_plantdoc -> test_outdoor) + xử lý preprocess_image_v2 cho PlantWild (JPEG q=98).
 """
 
 from __future__ import annotations
@@ -214,14 +214,14 @@ def build_mixed_v3_zip(
             drops["same_label_dup"] += len(mem) - 1
     clean.sort(key=lambda r: (r["dst_cls"], r["path"]))
 
-    # 5. Chia Stratified 75% train / 10% val / 15% test_plantwild (đủ 13 lớp)
+    # 5. Chia Stratified 75% train / 10% val / 15% test_outdoor (gộp chung với test_plantdoc)
     idx, labels = np.arange(len(clean)), [r["dst_cls"] for r in clean]
     rem_i, te_i = train_test_split(idx, test_size=0.15, stratify=labels, random_state=seed)
     tr_i, va_i = train_test_split(rem_i, test_size=10.0 / 85.0, stratify=[labels[i] for i in rem_i], random_state=seed)
-    sp_map = {int(i): "train" for i in tr_i} | {int(i): "val" for i in va_i} | {int(i): "test_plantwild" for i in te_i}
+    sp_map = {int(i): "train" for i in tr_i} | {int(i): "val" for i in va_i} | {int(i): "test_outdoor" for i in te_i}
     if grid_path: _save_samples_grid(clean, pw_zip, Path(grid_path), seed=seed)
 
-    # 6. Ghi data_splits_mixed_v3.zip + kiểm tra 0 trùng MD5 chéo 5 tập + tính MEAN/STD
+    # 6. Ghi data_splits_mixed_v3.zip (4 thư mục: train / val / test_plantvillage / test_outdoor) + check 0 MD5 chéo
     counts, md5_by_sp, seen_arcs = Counter(), defaultdict(set), set()
     sum_c, sum_sq, n_px = np.zeros(3), np.zeros(3), 0
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED) as z_out:
@@ -229,10 +229,13 @@ def build_mixed_v3_zip(
             for info in z_v2.infolist():
                 if info.is_dir() or not info.filename.lower().endswith(".jpg"):
                     continue
+                src_sp, rest = info.filename.split("/", 1)
+                sp = "test_outdoor" if src_sp == "test_plantdoc" else src_sp
+                arc = f"{sp}/{rest}"
                 raw = z_v2.read(info.filename)
-                z_out.writestr(info.filename, raw)
-                sp = info.filename.split("/", 1)[0]
-                seen_arcs.add(info.filename)
+                assert arc not in seen_arcs
+                z_out.writestr(arc, raw)
+                seen_arcs.add(arc)
                 counts[sp] += 1
                 md5_by_sp[sp].add(_md5_bytes(raw))
                 if sp == "train":

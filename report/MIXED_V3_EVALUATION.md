@@ -35,17 +35,16 @@ Dữ liệu đầu vào vẫn giữ đúng **15 lớp chuẩn (`0..14`)** của 
 
 ### 1.2. Cấu trúc `data_splits_mixed_v3.zip` & Cấu hình `src/preprocessing.py`
 
-- **File đóng gói:** `data_splits_mixed_v3.zip` (**`964.41 MB`**, **`24.322` ảnh `.jpg` `224×224` RGB**, **0 CSV**, **0 trùng MD5 chéo cả 5 tập**).
+- **File đóng gói:** `data_splits_mixed_v3.zip` (**`964.41 MB`**, **`24.322` ảnh `.jpg` `224×224` RGB**, **0 CSV**, **0 trùng MD5 chéo cả 4 tập**, khớp cấu trúc 4 thư mục với `mixed_v2`).
 - **Xử lý ảnh đồng bộ:** Sao chép nguyên byte ảnh từ `data_splits_mixed_v2.zip` (không nén lại); ảnh PlantWild chạy qua đúng `preprocess_image_v2()` (`Bilateral(d=5, 15, 15)` → `UnsharpMask(sigma=1.0, amount=0.35)` → `Resize(224×224, INTER_AREA)` → JPEG `q=98, subsampling=0`), gắn tiền tố `plantwild__`.
-- **Phân bố 5 tập (PlantWild sạch chia Stratified `75% / 10% / 15%`, `seed=42`):**
+- **Phân bố 4 thư mục (PlantWild sạch chia Stratified `75% / 10% / 15%`, `seed=42`; 2 tập test ngoài ruộng gộp chung vào `test_outdoor/`, tách lại được nhờ tiền tố `plantdoc__` / `plantwild__`):**
 
 | Tập dữ liệu | PlantVillage | PlantDoc | PlantWild | Tổng | Số lớp |
 |---|---:|---:|---:|---:|---:|
 | `train/` | 14.436 | 1.094 | 1.719 | **17.249** *(outdoor: 2.813)* | 15 |
 | `val/` | 3.094 | 193 | 230 | **3.517** *(outdoor: 423)* | 15 |
 | `test_plantvillage/` | 3.094 | — | — | **3.094** *(giữ nguyên)* | 15 |
-| `test_plantdoc/` | — | 118 | — | **118** *(giữ nguyên)* | 12 |
-| `test_plantwild/` | — | — | 344 | **344** *(gồm `Potato___healthy`: 28)* | 13 |
+| `test_outdoor/` | — | 118 *(giữ nguyên)* | 344 *(gồm `Potato___healthy`: 28)* | **462** | 13 |
 | **Tổng cộng** | **20.624** | **1.405** | **2.293** | **24.322** | **15** |
 
 - **Hỗ trợ trong `src/preprocessing.py`:**
